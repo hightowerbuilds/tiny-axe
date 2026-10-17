@@ -56,7 +56,7 @@ defmodule TinyAxe.Remote do
 
   require Logger
 
-  alias TinyAxe.Remote.{Api, Socket}
+  alias TinyAxe.Remote.{Api, Files, Socket}
   alias TinyAxe.Tools.Redact
 
   @backoff [1_000, 2_000, 5_000, 10_000, 30_000, 60_000]
@@ -106,7 +106,7 @@ defmodule TinyAxe.Remote do
   @doc "The Supabase project's address, without a trailing slash."
   def url do
     (System.get_env("TINY_AXE_SUPABASE_URL") || settings()[:url] ||
-       "https://gbnizxzurmbzeelacztr.supabase.co")
+       "https://tzptdzmwypdmmnmbruke.supabase.co")
     |> String.trim_trailing("/")
   end
 
@@ -621,10 +621,18 @@ defmodule TinyAxe.Remote do
     else
       me = self()
       msg = %{id: id, body: message["body"], created_at: message["created_at"]}
+      files = List.wrap(message["attachments"])
       %{url: base, session: %{token: token}} = s
 
       Task.Supervisor.start_child(TinyAxe.TaskSupervisor, fn ->
-        send(me, {:taken, msg, Api.reply(base, token, id, "working")})
+        taken = Api.reply(base, token, id, "working")
+        # Once it's ours, the files sent with it go into what the model reads.
+        msg =
+          if match?({:ok, _}, taken),
+            do: Files.fold(msg, files, links: Files.site_links(base, token)),
+            else: msg
+
+        send(me, {:taken, msg, taken})
       end)
 
       %{s | seen: MapSet.put(s.seen, id)}

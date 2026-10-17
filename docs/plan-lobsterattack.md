@@ -41,6 +41,9 @@ The user's choices (2026-10-11):
   prefixed `buster_`. Email + password sign-in already works. `/notes`,
   `/board`, `/comments`, `/media`, `/agents` are dead (their tables don't
   exist).
+  (October 2026: the relay moved to its own project,
+  `tzptdzmwypdmmnmbruke` ("lobsterattack"), with the same `buster_ta_*`
+  tables; `TinyAxe.Remote.url/0` defaults to it.)
 - tiny-axe's viewer (`graph/`): SolidJS + Three.js pages (graph, note,
   search, chats) served by a Node server that reads the vault and
   `<state_dir>/history/` from disk. `TinyAxe.Graph` runs it as the MCP

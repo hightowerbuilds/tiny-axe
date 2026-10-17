@@ -29,6 +29,50 @@ defmodule TinyAxe.Remote.Api do
   @spec approval(String.t(), String.t(), map()) :: result()
   def approval(base, key, params), do: post(base, "ta-remote-approval", key, params)
 
+  @doc """
+  Links to files sent with messages (`ta-remote-file`): `ids` → `{:ok,
+  %{"files" => [%{"id", "name", "type", "size", "url"}]}}`, each url signed
+  for an hour.
+  """
+  @spec files(String.t(), String.t(), [String.t()]) :: result()
+  def files(base, session, ids), do: post(base, "ta-remote-file", session, %{ids: ids})
+
+  @doc """
+  A file's bytes, from a signed link; at most `max` of them. It stops
+  downloading past `max`, whatever size the site said the file was.
+  """
+  @spec download(String.t(), pos_integer()) :: {:ok, binary()} | {:error, String.t()}
+  def download(url, max) do
+    case Req.get(url,
+           retry: false,
+           receive_timeout: 15_000,
+           decode_body: false,
+           into: &capped(&1, &2, max)
+         ) do
+      {:ok, %{status: 200} = resp} ->
+        if Req.Response.get_private(resp, :size, 0) > max,
+          do: {:error, "too big"},
+          else: {:ok, resp |> Req.Response.get_private(:body, []) |> IO.iodata_to_binary()}
+
+      {:ok, %{status: status}} ->
+        {:error, "#{status}"}
+
+      {:error, exception} ->
+        {:error, Exception.message(exception)}
+    end
+  end
+
+  defp capped({:data, data}, {req, resp}, max) do
+    size = Req.Response.get_private(resp, :size, 0) + byte_size(data)
+
+    resp =
+      resp
+      |> Req.Response.put_private(:body, [Req.Response.get_private(resp, :body, []) | data])
+      |> Req.Response.put_private(:size, size)
+
+    if size > max, do: {:halt, {req, resp}}, else: {:cont, {req, resp}}
+  end
+
   defp post(base, function, bearer, body) do
     case Req.post("#{base}/functions/v1/#{function}",
            json: body,
