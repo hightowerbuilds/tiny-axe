@@ -60,6 +60,7 @@ defmodule TinyAxe.TUI do
     FeaturePanels,
     MainTabs,
     Pulse,
+    Selection,
     Run,
     SearchWorkspace,
     TabBar,
@@ -197,6 +198,7 @@ defmodule TinyAxe.TUI do
        welcome: Welcome.new(opts),
        pointer: nil,
        hover: nil,
+       selection: nil,
        halt_on_exit: Keyword.get(opts, :halt_on_exit, false),
        # The chats put aside, which keep running; the active one's fields are
        # the ones here (TinyAxe.TUI.Chats lists which).
@@ -215,7 +217,8 @@ defmodule TinyAxe.TUI do
        # How many code blocks back the next ctrl+y copies; reset by each new request.
        copy_back: 0,
        # Tests swap in a function that doesn't touch the real clipboard.
-       clipboard: Keyword.get(opts, :clipboard, &TinyAxe.Clipboard.copy/1)
+       clipboard: Keyword.get(opts, :clipboard, &TinyAxe.Clipboard.copy/1),
+       clipboard_read: Keyword.get(opts, :clipboard_read, &TinyAxe.Clipboard.paste/0)
      }
      |> Welcome.sync()
      |> then(&if(session?, do: RemoteChat.subscribe(&1), else: &1))}
@@ -226,20 +229,42 @@ defmodule TinyAxe.TUI do
 
   ## Input
 
+  @impl true
+  def handle_event(event, state) do
+    selection = if selection_ready?(state), do: Selection.event(event, state)
+    selection || handle_input(event, selection_input(state, event))
+  end
+
+  defp selection_ready?(state),
+    do:
+      state.section in [:chat, :search] and not tab_navigation_blocked?(state) and
+        not asked?(state) and not Welcome.visible?(state)
+
+  defp selection_input(state, %Event.Key{kind: "release"}), do: state
+
+  defp selection_input(state, %Event.Key{code: code, modifiers: []})
+       when code in ["page_up", "page_down", "up", "down", "home", "end"],
+       do: state
+
+  defp selection_input(state, %kind{}) when kind in [Event.Key, Event.Paste, Event.Resize],
+    do: Selection.clear(state)
+
+  defp selection_input(state, %Event.Mouse{kind: "down"}), do: Selection.clear(state)
+  defp selection_input(state, _event), do: state
+
   # Pointer movement changes presentation only. Avoid saving conversations or
   # redrawing for every cell crossed within the same button.
-  @impl true
-  def handle_event(%Event.Mouse{kind: kind, x: x, y: y}, state)
-      when kind in ["moved", "drag", "up"],
-      do: move_pointer(state, {x, y})
+  defp handle_input(%Event.Mouse{kind: kind, x: x, y: y}, state)
+       when kind in ["moved", "drag", "up"],
+       do: move_pointer(state, {x, y})
 
-  def handle_event(%Event.FocusLost{}, state), do: move_pointer(state, nil)
+  defp handle_input(%Event.FocusLost{}, state), do: move_pointer(state, nil)
 
   # Other events and messages save conversation changes outside this process
   # (see TinyAxe.Session).
   # A key answering another chat's question, or a message for a chat put
   # aside, is handled within that chat (TUI.Chats.within/3).
-  def handle_event(event, state) do
+  defp handle_input(event, state) do
     before = state
 
     state =
@@ -401,15 +426,28 @@ defmodule TinyAxe.TUI do
 
   defp saved(result, before) do
     now = elem(result, 1)
+    now = sync_selection(now, before)
     now = if elem(result, 0) == :noreply, do: now |> Welcome.sync() |> sync_hover(), else: now
     if now.session?, do: Chats.persist(now, before)
     result = put_elem(result, 1, now)
 
     # A background update can replace a toolbar or open a modal under the
     # stationary pointer, even when that update otherwise skips rendering.
-    if tuple_size(result) == 3 and elem(result, 0) == :noreply and now.hover != before.hover,
-      do: put_elem(result, 2, Keyword.put(elem(result, 2), :render?, true)),
-      else: result
+    if tuple_size(result) == 3 and elem(result, 0) == :noreply and
+         (now.hover != before.hover or now.selection != before.selection),
+       do: put_elem(result, 2, Keyword.put(elem(result, 2), :render?, true)),
+       else: result
+  end
+
+  defp sync_selection(%{selection: nil} = state, _before), do: state
+
+  defp sync_selection(state, before) do
+    {area, _top} = View.transcript_geometry(state)
+
+    if not selection_ready?(state) or state.chats.active != before.chats.active or
+         state.section != before.section or area.width != state.selection.width,
+       do: Selection.clear(state),
+       else: state
   end
 
   defp on_event(%Event.Key{kind: "release"}, state), do: {:noreply, state}
@@ -663,6 +701,17 @@ defmodule TinyAxe.TUI do
   defp conversation_event(%Event.Key{code: "y", modifiers: ["ctrl"]}, state),
     do: {:noreply, copy(state)}
 
+  defp conversation_event(%Event.Key{code: "v", modifiers: ["ctrl"]}, state) do
+    case state.clipboard_read.() do
+      {:ok, text} ->
+        ExRatatui.textarea_insert_str(state.input, text)
+        {:noreply, %{state | status: "pasted into prompt"}}
+
+      {:error, reason} ->
+        {:noreply, %{state | status: "couldn't paste: #{inspect(reason)}"}}
+    end
+  end
+
   defp conversation_event(%Event.Key{code: "page_up"}, state),
     do: {:noreply, View.scroll_by(state, -page(state))}
 
@@ -885,28 +934,20 @@ defmodule TinyAxe.TUI do
   # The user's own Chrome for the agent (TinyAxe.Chrome).
   defp builtin(state, "/chrome" <> rest) do
     case String.trim(rest) do
-      "on" ->
-        TinyAxe.Chrome.set_on(true)
+      arg when arg in ["on", "claude on", "off", "claude off"] ->
+        case TinyAxe.Chrome.set_on(arg in ["on", "claude on"]) do
+          :ok -> add_meta(state, TinyAxe.Chrome.status_text())
+          {:error, reason} -> add_meta(state, "Couldn't save Chrome setting: #{inspect(reason)}")
+        end
 
-        add_meta(
-          state,
-          "🧭 your Chrome is on for the agent (when Claude drives; the Claude in Chrome extension must be " <>
-            "connected). It looks freely, asks before acting on a site you haven't allowed for the task, " <>
-            "and never places an order without you."
-        )
+      arg when arg in ["", "status", "claude", "claude status"] ->
+        add_meta(state, TinyAxe.Chrome.status_text())
 
-      "off" ->
-        TinyAxe.Chrome.set_on(false)
-        add_meta(state, "🧭 your Chrome is off for the agent")
-
-      "" ->
-        add_meta(
-          state,
-          "🧭 your Chrome for the agent: #{if TinyAxe.Chrome.on?(), do: "on", else: "off (/chrome on)"}"
-        )
+      arg when arg in ["codex", "codex on", "codex status"] ->
+        add_meta(state, TinyAxe.Chrome.codex_status())
 
       _ ->
-        add_meta(state, "/chrome · /chrome on · /chrome off")
+        add_meta(state, "/chrome status · /chrome claude on · /chrome off · /chrome codex")
     end
   end
 

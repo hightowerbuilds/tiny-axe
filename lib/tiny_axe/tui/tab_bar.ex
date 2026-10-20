@@ -199,6 +199,9 @@ defmodule TinyAxe.TUI.TabBar do
   # Use the renderer's Unicode width rules (including wide emoji, joiners,
   # and combining marks). Cached, bounded titles need measuring only when
   # their content or available width changes, not on every animation frame.
+  @doc false
+  def display_width(text), do: cells(text)
+
   defp cells(text) do
     cached = Process.get(@measurements, %{})
 

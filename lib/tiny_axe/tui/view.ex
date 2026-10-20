@@ -18,8 +18,8 @@ defmodule TinyAxe.TUI.View do
     Overlays,
     Pulse,
     SearchWorkspace,
+    Selection,
     TabBar,
-    Transcript,
     Welcome
   }
 
@@ -68,7 +68,7 @@ defmodule TinyAxe.TUI.View do
     top = scroll_top(state.scroll, bottom)
 
     transcript = %Markdown{
-      content: Enum.join(Transcript.entries_markdown(state), "\n\n"),
+      content: Selection.content(state),
       scroll: {top, 0},
       block: %Block{
         title: if(search?, do: SearchWorkspace.title(state), else: title(state, bottom - top)),
@@ -97,6 +97,7 @@ defmodule TinyAxe.TUI.View do
     }
 
     [{transcript, transcript_area}, {status_widget(state), status_area}, {input, input_area}] ++
+      Selection.widgets(state, inner(transcript_area), top) ++
       Welcome.widgets(state, transcript_area) ++
       Pulse.widgets(state, input_area) ++ sidebar
   end
@@ -104,6 +105,30 @@ defmodule TinyAxe.TUI.View do
   defp input_title(%{section: :search, search_mode: :ask}), do: " ask Gemma "
   defp input_title(%{section: :search}), do: " search "
   defp input_title(_state), do: " prompt "
+
+  @doc "The visible transcript's inner rectangle and first rendered row."
+  def transcript_geometry(%{size: {w, h}} = state) do
+    y = min(header_height(state), h)
+    [area, _, _] = split(%Rect{x: 0, y: y, width: w, height: h - y})
+
+    area =
+      if sidebar?(state, area.width) do
+        [main, _] = Layout.split(area, :horizontal, [{:fill, 1}, {:length, @sidebar_width}])
+        main
+      else
+        area
+      end
+
+    {inner(area), scroll_top(state.scroll, transcript_bottom(state, area))}
+  end
+
+  defp inner(area),
+    do: %Rect{
+      x: area.x + min(area.width, 1),
+      y: area.y + min(area.height, 1),
+      width: max(area.width - 2, 0),
+      height: max(area.height - 2, 0)
+    }
 
   ## Sidebar: the context meter and the compacted summary
 
@@ -250,9 +275,18 @@ defmodule TinyAxe.TUI.View do
     "#{buying}#{scroll} tiny-axe · 📍 #{TinyAxe.Ops.show(TinyAxe.Location.current())} · #{model()} · decider: #{decider_name()} "
   end
 
+  defp status_widget(%{selection: %{dragging: dragging}} = state) do
+    hint =
+      if dragging,
+        do: "selecting · release copies · wheel extends",
+        else: "selection held · esc live · ctrl+y copy · ctrl+v paste"
+
+    %Paragraph{text: " #{hint} · #{state.status}", style: %Style{fg: :cyan}}
+  end
+
   defp status_widget(%{section: :search, run: nil} = state) do
     %Paragraph{
-      text: " #{state.status} · local only · pgup/pgdn scroll · ctrl+y copy · enter search",
+      text: " #{state.status} · local only · drag copies · ctrl+v paste · enter search",
       style: %Style{fg: :dark_gray}
     }
   end
@@ -268,7 +302,7 @@ defmodule TinyAxe.TUI.View do
   defp status_widget(%{run: nil} = state) do
     %Paragraph{
       text:
-        " #{state.status}#{Chats.status_label(state)}  ·  #{ctx_label(state)}#{remote_label()}#{leash_label()}#{TinyAxe.TUI.RemoteChat.label(state)}  ·  pgup/pgdn/↑/↓ scroll · ctrl+y copy · ctrl+z undo · ctrl+k compact · ctrl+t sidebar · ctrl+c quit",
+        " #{state.status}#{Chats.status_label(state)}  ·  drag copies · ctrl+v paste · #{ctx_label(state)}#{remote_label()}#{leash_label()}#{TinyAxe.TUI.RemoteChat.label(state)}  ·  pgup/pgdn scroll · ctrl+y code · ctrl+z undo · ctrl+k compact · ctrl+t sidebar · ctrl+c quit",
       style: %Style{fg: :dark_gray}
     }
   end
@@ -295,12 +329,12 @@ defmodule TinyAxe.TUI.View do
   defp max_top(state, {w, h}) do
     width = if sidebar?(state, w), do: w - @sidebar_width, else: w
     inner_h = max(h - header_height(state) - 1 - @input_height - 2, 1)
-    max(Transcript.height(state, max(width - 2, 1)) - inner_h, 0)
+    max(Selection.height(state, max(width - 2, 1)) - inner_h, 0)
   end
 
   defp transcript_bottom(state, %Rect{} = area) do
     inner_h = max(area.height - 2, 1)
-    max(Transcript.height(state, max(area.width - 2, 1)) - inner_h, 0)
+    max(Selection.height(state, max(area.width - 2, 1)) - inner_h, 0)
   end
 
   # Scrolling to the end resumes following new output.

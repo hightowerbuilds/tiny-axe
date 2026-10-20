@@ -60,18 +60,16 @@ defmodule TinyAxe.Chrome do
   ## On or off
 
   @doc "Whether agent runs driven by Claude get the user's Chrome."
-  def on?, do: Keyword.get(settings(), :enabled, false) or file_on?()
-
-  defp settings, do: Application.get_env(:tiny_axe, :chrome, [])
-
-  defp file_on? do
+  def on? do
     with {:ok, text} <- File.read(path()),
-         {:ok, %{"on" => true}} <- JSON.decode(text) do
-      true
+         {:ok, %{"on" => on}} when is_boolean(on) <- JSON.decode(text) do
+      on
     else
-      _ -> false
+      _ -> Keyword.get(settings(), :enabled, false)
     end
   end
+
+  defp settings, do: Application.get_env(:tiny_axe, :chrome, [])
 
   @doc "Remembers `/chrome on` or `off`."
   @spec set_on(boolean()) :: :ok | {:error, term()}
@@ -80,7 +78,75 @@ defmodule TinyAxe.Chrome do
          do: File.write(path(), JSON.encode!(%{on: on}))
   end
 
-  def path, do: Path.join(TinyAxe.Ops.Journal.state_dir(), "chrome.json")
+  def path,
+    do:
+      Keyword.get(
+        settings(),
+        :settings_path,
+        Path.join(TinyAxe.Ops.Journal.state_dir(), "chrome.json")
+      )
+
+  @doc "Local setup facts only; installed files do not prove a live browser connection."
+  def setup do
+    directory =
+      Keyword.get(
+        settings(),
+        :browser_config_dir,
+        Path.join(System.get_env("XDG_CONFIG_HOME") || Path.expand("~/.config"), "google-chrome")
+      )
+
+    host =
+      Path.join(
+        directory,
+        "NativeMessagingHosts/com.anthropic.claude_code_browser_extension.json"
+      )
+
+    native_host =
+      with {:ok, data} <- File.read(host),
+           {:ok, %{"path" => executable}} when is_binary(executable) <- JSON.decode(data) do
+        File.regular?(executable)
+      else
+        _ -> false
+      end
+
+    %{
+      enabled: on?(),
+      driver: TinyAxe.Model.role(:agent),
+      cli: System.find_executable(Application.get_env(:tiny_axe, :claude_cli, "claude")) != nil,
+      extension:
+        directory
+        |> Path.join("*/Extensions/fcoeoabgfenejglbffodgkkbkcdhcgfn/*/manifest.json")
+        |> Path.wildcard()
+        |> Enum.any?(&File.regular?/1),
+      native_host: native_host
+    }
+  end
+
+  @doc "An honest status summary for /chrome, without reading any open tabs."
+  def status_text do
+    status = setup()
+    driver = if match?({:claude, _}, status.driver), do: "Claude", else: inspect(status.driver)
+
+    """
+    Claude in Chrome: #{if status.enabled, do: "enabled", else: "off"} · agent: #{driver}
+    Claude CLI: #{present(status.cli)} · Chrome extension: #{present(status.extension)} · native connector: #{present(status.native_host)}
+    A live connection is checked when the agent calls Chrome. Open Chrome in the profile with the extension and sign in there.
+    /chrome claude on · /chrome off · /chrome status · /chrome codex
+    """
+    |> String.trim()
+  end
+
+  @doc "The official Codex extension's integration boundary, checked against its documentation."
+  def codex_status do
+    "The official Codex / ChatGPT Chrome extension is documented for desktop-app chats. " <>
+      "Tiny Axe runs codex exec; a supported CLI connection to that extension has not been " <>
+      "established. Use Claude in Chrome here, or connect a browser MCP server through Tiny Axe's " <>
+      "existing tool gate. This command does not enable Codex browser access. " <>
+      "https://learn.chatgpt.com/docs/chrome-extension"
+  end
+
+  defp present(true), do: "found"
+  defp present(false), do: "not found"
 
   @doc "Whether a tool name is one of Claude in Chrome's."
   def tool?(name) when is_binary(name), do: String.starts_with?(name, @prefix)
@@ -342,7 +408,7 @@ defmodule TinyAxe.Chrome do
     "Place order" (or "Pay") by its ref. tiny-axe holds that click, shows the \
     order to the user, and tells you what to do next (read the page with \
     get_page_text, click again): follow its messages exactly.\
-    """
+    """ <> "\n\n" <> TinyAxe.Browser.SiteGuides.instructions()
   end
 
   @doc "The gate's tool that answers Claude Code's permission questions."

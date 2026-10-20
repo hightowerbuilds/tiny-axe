@@ -82,6 +82,16 @@ The top row contains **Chat**, **Wallet**, **Gemma Search**, **Tokens**, **Remot
 
 Chat keys: `enter` send · `alt+enter` newline · `esc` cancel · `pgup`/`pgdn` or the mouse wheel scroll (with an empty prompt also `↑`/`↓`, `home`/`end`) · `ctrl+y` copy the newest code block (again for older ones) · `ctrl+z` undo the last file plan · `ctrl+k` compact · `ctrl+t` sidebar · `ctrl+o` next chat · `alt+←`/`alt+→` previous/next chat · `alt+1`…`alt+9` select a conversation tab · `ctrl+l` clear this chat · `ctrl+c` quit. Proposed file edits appear as a diff: `y` accept · `n` skip · `esc` skip the rest · `↑`/`↓` scroll. Accepted edits are saved together as one plan, so `ctrl+z` undoes them.
 
+Drag across any part of the Chat or Gemma Search transcript to highlight it;
+releasing the mouse copies it. The wheel extends a drag beyond the current
+screen. While selected, the displayed transcript is held steady as background
+work continues. `esc` clears the highlight and shows live output again;
+`ctrl+c` or `ctrl+y` copies the selection again. With no selection,
+`ctrl+c` still quits and `ctrl+y` retains its code-block shortcut.
+`ctrl+v` pastes the system clipboard into the prompt without submitting it;
+the terminal's usual paste shortcut also works. Copying follows rendered
+line breaks and preserves code indentation and complete Unicode characters.
+
 New chats open with a double-bit axe turning in 3D, drawn in ASCII: it's ray-cast at compile time, so the handle is round, the bits are ground thin, and the near side is lit (orange handle, steel head, green edges). You can type right away; the axe gives way to the conversation when you send a message. It also appears beside the initial account setup choices and hides when the terminal is too small to fit it.
 
 Ask it to move, copy, rename, organise or delete files anywhere in your home folder, or to write a document (e.g. "write notes.md in ~/Documents/notes summarising @~/Downloads/talk.txt"). It shows the whole plan, with previews of any files it will write, and does nothing until you press `y`. `ctrl+z` undoes the last plan (after confirming), even after a restart. Deleting means moving to the system Trash (`~/.local/share/Trash`, so your file manager can restore it too); nothing is deleted permanently or overwritten, and hidden folders are off limits. See [docs/plan-file-operations.md](docs/plan-file-operations.md).
@@ -144,6 +154,20 @@ Approving from your phone: in the 🌐 remote chat, what needs a yes shows up as
 - **No answer:** a card nobody answers within 9 minutes counts as a no.
 
 See [docs/plan-chrome-purchases.md](docs/plan-chrome-purchases.md) (P3).
+
+**Your Chrome:** `/chrome claude on` (or `/chrome on`) enables the installed
+Claude in Chrome extension for Claude-driven tasks. `/chrome off` disables
+it; `/chrome status` checks the local CLI, extension and native connector
+without reading open tabs. Open Chrome in the extension's profile and sign
+in to Claude there. The agent verifies the live connection when it calls
+Chrome. The existing action/purchase controls and Home Depot guide also
+apply on this path. See [Claude's setup guide](https://code.claude.com/docs/en/chrome).
+
+**Official Codex Chrome extension:** `/chrome codex` explains its current
+boundary. [OpenAI documents the extension for desktop-app chats](https://learn.chatgpt.com/docs/chrome-extension);
+a supported bridge from Tiny Axe's `codex exec` driver has not been established.
+It is not enabled by a Chrome switch. Codex can still use Tiny Axe's
+existing browser/MCP tools through its gate.
 
 `/leash on` gives the browser agent a longer leash for the session. Browser actions run without asking, on any site and in your own Chrome too. An order whose checks all pass (what you asked for, the per-order and daily limits, the shop, the card's rules) is placed without asking, with a receipt line afterwards. Commands, a card's PIN and the 🌐 remote chat still ask, and `/leash off` puts the questions back. A purchase request that doesn't name a maximum price uses the per-order limit as its maximum. After an agent's turn, a reply that carries its task on (an address it asked for, "yes", "go on") goes back to the agent, not to a plain answer. See [docs/plan-leash.md](docs/plan-leash.md).
 

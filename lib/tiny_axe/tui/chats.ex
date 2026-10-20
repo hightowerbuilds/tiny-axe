@@ -58,6 +58,7 @@ defmodule TinyAxe.TUI.Chats do
     scroll: :bottom,
     usage: nil,
     copy_back: 0,
+    selection: nil,
     # The chat the site's /remote page talks to (TinyAxe.TUI.RemoteChat).
     remote_chat: false
   }

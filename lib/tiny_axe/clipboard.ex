@@ -27,6 +27,36 @@ defmodule TinyAxe.Clipboard do
     end
   end
 
+  @doc "Reads text from the system clipboard, preserving its newlines."
+  @spec paste() :: {:ok, String.t()} | {:error, term()}
+  def paste do
+    command =
+      cond do
+        System.get_env("WAYLAND_DISPLAY") && System.find_executable("wl-paste") ->
+          {"wl-paste", ["--no-newline"]}
+
+        System.find_executable("xclip") ->
+          {"xclip", ["-selection", "clipboard", "-out"]}
+
+        System.find_executable("xsel") ->
+          {"xsel", ["--clipboard", "--output"]}
+
+        true ->
+          nil
+      end
+
+    case command do
+      nil ->
+        {:error, :no_clipboard_tool}
+
+      {exe, args} ->
+        case System.cmd(exe, args, stderr_to_stdout: true) do
+          {text, 0} -> {:ok, text}
+          {_error, status} -> {:error, {:exit, status}}
+        end
+    end
+  end
+
   defp tool do
     cond do
       System.get_env("WAYLAND_DISPLAY") && System.find_executable("wl-copy") -> "wl-copy"

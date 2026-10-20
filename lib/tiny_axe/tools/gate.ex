@@ -297,10 +297,11 @@ defmodule TinyAxe.Tools.Gate do
         |> Map.put("name", t.name)
       end
 
+    browser = Enum.any?(all, &browser?/1)
+    listed = if browser, do: listed ++ Decisions.definitions(), else: listed
+
     listed =
-      if Enum.any?(all, &browser?/1),
-        do: listed ++ [SiteGuides.definition() | Decisions.definitions()],
-        else: listed
+      if browser or chrome?(task), do: listed ++ [SiteGuides.definition()], else: listed
 
     listed = if dispatches?(task), do: listed ++ [Dispatch.definition()], else: listed
     listed = if shells?(task), do: listed ++ [ShellTool.definition()], else: listed
@@ -646,7 +647,7 @@ defmodule TinyAxe.Tools.Gate do
           policy: %{"gate" => true, "site" => true}
         }
 
-      own == SiteGuides.name() and Enum.any?(tools, &browser?/1) ->
+      own == SiteGuides.name() and (Enum.any?(tools, &browser?/1) or chrome?(task)) ->
         %{
           name: own,
           server: nil,

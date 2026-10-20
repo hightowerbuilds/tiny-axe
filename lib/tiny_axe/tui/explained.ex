@@ -18,6 +18,8 @@ defmodule TinyAxe.TUI.Explained do
         "Inside Chat, the second row holds your conversations. + or /new starts one, alt+←/→ or ctrl+o switches, alt+1…9 picks one, /chat close closes the one on screen. Work keeps going in chats you're not looking at."},
        {"Keys",
         "enter sends · alt+enter new line · esc cancels the chat on screen · pgup/pgdn scroll · ctrl+y copies the newest code block · ctrl+k compacts · ctrl+t sidebar · ctrl+l clears the chat · ctrl+c quits."},
+       {"Select, copy and paste",
+        "Drag across the conversation to highlight text; release to copy. Scroll the wheel during a drag to select more. While selected, the transcript stays still as work continues: esc clears it and shows live output. ctrl+c or ctrl+y copies the selection again. ctrl+v pastes into the prompt; it never sends."},
        {"Questions",
         "Anything that needs your yes pops up wherever you are, with a coloured banner: green only reads, yellow changes something or leaves the machine, red spends money or can't be undone. d shows the details. Questions from other chats say which chat asked."}
      ]},
@@ -65,7 +67,9 @@ defmodule TinyAxe.TUI.Explained do
        {"Agents",
         "Requests that need tools go to an agent (Haiku by default) whose every tool call goes through tiny-axe's gate: reads run, anything that sends or changes something asks you. It can split a job across up to 4 sub-agents. Type tools to see what's connected."},
        {"Your Chrome",
-        "/chrome on lets the agent use your own Chrome, signed in to your shops (with the Claude in Chrome extension). It reads freely, asks before acting on a site you haven't allowed, and never places an order without you."},
+        "/chrome claude on lets the Claude agent use your own Chrome through the Claude in Chrome extension. /chrome status checks local setup; a live tool call confirms the connection. /chrome off disables it. Browser actions and purchases still follow your configured controls."},
+       {"Codex Chrome extension",
+        "The official extension is documented for desktop-app chats. Tiny Axe uses codex exec; a supported connection from that CLI has not been established. /chrome codex explains this. Codex can use Tiny Axe's existing browser/MCP tools."},
        {"Dead ends",
         "Browser paths that failed are remembered per site for 30 days, so the agent doesn't repeat them."}
      ]},
