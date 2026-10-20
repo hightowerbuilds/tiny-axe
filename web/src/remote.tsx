@@ -33,6 +33,8 @@ import { createEffect, createSignal, For, on, onCleanup, Show } from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
 import { renderChat } from "../api/_lib/chats/render.ts";
 import { session, supabase } from "./auth.ts";
+import { ACCEPT, Attachments, fileType, isImage, MAX_FILE, MAX_FILES, PendingFiles, upload, type Attachment, type Pending } from "./files.tsx";
+import { call } from "./functions.ts";
 
 type Message = {
   id: string;
@@ -42,6 +44,8 @@ type Message = {
   reply_to: string | null;
   /** Null for messages from before conversations. */
   conversation: string | null;
+  /** Images and files sent with it (none on older messages). */
+  attachments?: Attachment[];
   created_at: string;
 };
 
@@ -95,15 +99,6 @@ async function proofFor(a: Approval, pin: string, total: string): Promise<string
   return hex(await crypto.subtle.sign("HMAC", key, enc.encode(`${a.id}|${a.nonce}|approve|${total}`)));
 }
 
-async function call(fn: string, body: Record<string, unknown>): Promise<any> {
-  if (!supabase) throw new Error("This site isn't set up to sign in yet.");
-  const { data, error } = await supabase.functions.invoke(fn, { body });
-  if (!error) return data;
-  // The function's own reason, when it gave one.
-  const reason = await (error as { context?: Response }).context?.json?.().catch(() => null);
-  throw new Error(reason?.error ?? error.message);
-}
-
 // The conversation the Chat tab is on; null for a new, empty one.
 const KEPT = "remote-conversation";
 const [conversation, setConversationTo] = createSignal<string | null>(
@@ -141,6 +136,10 @@ export function RemoteChat() {
   const [loaded, setLoaded] = createSignal(false);
   const [text, setText] = createSignal("");
   const [sending, setSending] = createSignal(false);
+  // Files for the next message, uploading as soon as they're added.
+  const [pending, setPending] = createStore<Pending[]>([]);
+  const [dragging, setDragging] = createSignal(false);
+  let picker: HTMLInputElement | undefined;
   let log: HTMLDivElement | undefined;
   let input: HTMLTextAreaElement | undefined;
   // Messages from the channel for a conversation the page doesn't know yet:
@@ -246,15 +245,55 @@ export function RemoteChat() {
     ),
   );
 
+  const addFiles = (list: FileList | File[] | null | undefined) => {
+    for (const file of [...(list ?? [])]) {
+      const type = fileType(file);
+      if (!type) {
+        setProblem(`${file.name} can't be sent: images, PDFs and text files only.`);
+        continue;
+      }
+      if (file.size > MAX_FILE) {
+        setProblem(`${file.name} is over ${MAX_FILE / 1024 / 1024} MB.`);
+        continue;
+      }
+      if (pending.length >= MAX_FILES) {
+        setProblem(`At most ${MAX_FILES} files a message.`);
+        break;
+      }
+      const key = crypto.randomUUID();
+      const preview = isImage(type) ? URL.createObjectURL(file) : null;
+      setPending(pending.length, { key, name: file.name, type, size: file.size, preview, status: "uploading" });
+      const update = (patch: Partial<Pending>) => setPending((f) => f.key === key, patch);
+      upload(file, type).then(
+        (id) => update({ status: "ready", id }),
+        (e) => update({ status: "failed", error: (e as Error).message }),
+      );
+    }
+  };
+
+  const removeFile = (key: string) => {
+    const gone = pending.find((f) => f.key === key);
+    if (gone?.preview) URL.revokeObjectURL(gone.preview);
+    setPending(pending.filter((f) => f.key !== key));
+  };
+
+  const uploading = () => pending.some((f) => f.status === "uploading");
+  const ready = () => pending.filter((f) => f.status === "ready" && f.id).map((f) => f.id!);
+  const canSend = () => !sending() && !uploading() && (text().trim() !== "" || ready().length > 0);
+
   const send = async (e: Event) => {
     e.preventDefault();
     const body = text().trim();
-    if (!body || sending()) return;
+    if (!canSend()) return;
     setSending(true);
     try {
-      const { message } = (await call("ta-remote-send", { body, conversation: conversation() ?? undefined })) as {
-        message: Message;
-      };
+      const { message } = (await call("ta-remote-send", {
+        body,
+        conversation: conversation() ?? undefined,
+        files: ready(),
+      })) as { message: Message };
+      for (const f of pending) if (f.preview) URL.revokeObjectURL(f.preview);
+      setPending([]);
       if (conversation() === null) setConversation(message.conversation);
       upsert(message);
       for (const m of held) upsert(m);
@@ -285,7 +324,26 @@ export function RemoteChat() {
   };
 
   return (
-    <div class="chat-box" aria-label="Chat with tiny-axe">
+    <div
+      class="chat-box"
+      classList={{ dragging: dragging() }}
+      aria-label="Chat with tiny-axe"
+      onDragOver={(e) => {
+        if (!e.dataTransfer?.types.includes("Files")) return;
+        e.preventDefault();
+        setDragging(true);
+      }}
+      onDragLeave={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragging(false);
+      }}
+      onDrop={(e) => {
+        if (!e.dataTransfer?.files.length) return;
+        e.preventDefault();
+        setDragging(false);
+        addFiles(e.dataTransfer.files);
+        input?.focus();
+      }}
+    >
       <div class="chat-status">
         <span classList={{ "online-dot": true, on: online() }} aria-hidden="true" />
         <span class="chat-state">
@@ -320,8 +378,13 @@ export function RemoteChat() {
               <>
                 <li class={`message ${m.role}`} classList={{ failed: m.status === "failed" }}>
                   <div class="who">{m.role === "user" ? "You" : "tiny-axe"}</div>
-                  <Show when={m.role === "assistant"} fallback={<div class="body plain">{m.body}</div>}>
-                    <div class="body" innerHTML={renderChat(m.body)} />
+                  <Show when={(m.attachments ?? []).length > 0}>
+                    <Attachments files={m.attachments!} />
+                  </Show>
+                  <Show when={m.body}>
+                    <Show when={m.role === "assistant"} fallback={<div class="body plain">{m.body}</div>}>
+                      <div class="body" innerHTML={renderChat(m.body)} />
+                    </Show>
                   </Show>
                   <Show when={m.role === "user" && waiting(m)}>{(why) => <div class="note">{why()}</div>}</Show>
                 </li>
@@ -342,7 +405,24 @@ export function RemoteChat() {
         </ol>
       </div>
       <Show when={problem()}>{(p) => <p class="problem chat-problem">{p()}</p>}</Show>
+      <Show when={pending.length > 0}>
+        <PendingFiles files={pending} remove={removeFile} />
+      </Show>
       <form class="chat-send" onSubmit={send}>
+        <input
+          ref={picker}
+          type="file"
+          multiple
+          accept={ACCEPT}
+          hidden
+          onChange={(e) => {
+            addFiles(e.currentTarget.files);
+            e.currentTarget.value = "";
+          }}
+        />
+        <button type="button" class="attach" title="Add images or files" aria-label="Add images or files" onClick={() => picker?.click()}>
+          📎
+        </button>
         <textarea
           ref={input}
           rows={1}
@@ -350,13 +430,20 @@ export function RemoteChat() {
           aria-label="Message"
           value={text()}
           onInput={(e) => setText(e.currentTarget.value)}
+          onPaste={(e) => {
+            // A pasted picture (a screenshot) becomes a file; pasted text stays text.
+            if (e.clipboardData?.files.length) {
+              e.preventDefault();
+              addFiles(e.clipboardData.files);
+            }
+          }}
           onKeyDown={(e) => {
             // Enter sends; shift+enter is a new line.
             if (e.key === "Enter" && !e.shiftKey && !e.isComposing) send(e);
           }}
         />
-        <button type="submit" class="button" disabled={sending() || !text().trim()}>
-          {sending() ? "Sending…" : "Send"}
+        <button type="submit" class="button" disabled={!canSend()}>
+          {sending() ? "Sending…" : uploading() ? "Uploading…" : "Send"}
         </button>
       </form>
     </div>

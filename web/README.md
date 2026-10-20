@@ -2,7 +2,10 @@
 
 The hosted home of [tiny-axe](https://github.com/hightowerbuilds/tiny-axe):
 every chat with it, searchable, and a line to it wherever it's running, for the
-people its owner lets in. The plan is tiny-axe's `docs/plan-lobsterattack.md`.
+people its owner lets in. The plan is [here](../docs/plan-lobsterattack.md).
+This directory is part of the Tiny Axe repository; it replaces the former
+sibling `lobsterattack` checkout. Its earlier Git history is retained in
+the import commit's second parent.
 
 - **Site** (`src/`): SolidJS. Sign in with a username and password (Supabase
   Auth underneath: a username stands for `<username>@users.tiny-axe.invalid`);
@@ -20,21 +23,41 @@ people its owner lets in. The plan is tiny-axe's `docs/plan-lobsterattack.md`.
   - `/api/signup`, `/api/device`: accounts, made from tiny-axe.
 - **Remote chat** (`supabase/functions/ta-remote-*`): edge functions that keep
   the Chat tab's messages in `buster_ta_remote`.
-- **Data**: Supabase, the `buster_ta_*` tables (`supabase/migrations/0006`
-  onwards; the old graph's tables are left in place, unused). RLS on with no policies, so
-  only the API (service role) reaches them. The project is shared with other
-  apps: new tables take the `buster_` prefix, and `buster_posts`/
-  `buster_profiles` (the old posts feed) are left alone.
+- **Data**: Supabase, the `buster_ta_*` tables. The current relay migrations
+  are in `supabase/migrations/`; the older shared-project migrations are
+  retained in `supabase/migrations-hightower/`. The pending switch to the
+  dedicated relay project is described in [NEXT.md](NEXT.md).
 
 ## Running it
 
 ```
+cd web                       # from the Tiny Axe repository root
 bun install
 cp .env.example .env          # fill in the four values
 bun run api:dev               # API on :3001
 bun run dev                   # site on :5173 (proxies /api)
 bun run test                  # API tests, in memory
+bun run build                 # production assets in dist/
 ```
+
+The website uses `web/.env`; the terminal application's `.env` stays at the
+repository root. Run the API and frontend in separate terminals, both in
+`web/`.
+
+## Deployment from this repository
+
+The local consolidation does not change the live Vercel project. Before its
+next deployment, connect the existing Lobster Attack project to
+`hightowerbuilds/tiny-axe` and set its **Root Directory** to `web`. This is the
+[Vercel monorepo setup](https://vercel.com/docs/monorepos). Keep the existing
+domain and project environment variables, with the pending Supabase changes
+in [NEXT.md](NEXT.md) applied before deploying.
+
+`web/vercel.json` sets the Vite framework, `bun install --frozen-lockfile`,
+`bun run build`, and the `dist` output directory, alongside the existing API
+rewrites and headers. All paths in that file are relative to `web/`.
+Supabase functions and migrations also run from `web/`; they are deployed
+separately from the Vercel frontend/API.
 
 ## Keys and viewers
 

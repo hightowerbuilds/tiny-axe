@@ -4,7 +4,7 @@ defmodule TinyAxe.TUISectionsTest do
 
   alias ExRatatui.Event
   alias TinyAxe.{Cards, History, TUI, Usage}
-  alias TinyAxe.TUI.{Chats, FeaturePanels, MainTabs, TabBar}
+  alias TinyAxe.TUI.{Chats, FeaturePanels, MainTabs, SearchWorkspace, TabBar}
 
   @size {120, 36}
   @sections [:chat, :wallet, :search, :tokens, :remote]
@@ -45,6 +45,18 @@ defmodule TinyAxe.TUISectionsTest do
     item = FeaturePanels.toolbar(state, elem(state.size, 0)) |> Enum.find(&(&1.action == action))
     assert item, "missing panel action #{action}"
     event(state, %Event.Mouse{kind: "down", button: "left", x: item.x, y: MainTabs.height()})
+  end
+
+  defp search_action(state, action) do
+    item = Enum.find(SearchWorkspace.layout(state, elem(state.size, 0)), &(&1.action == action))
+    assert item, "missing search action #{inspect(action)}"
+
+    event(state, %Event.Mouse{
+      kind: "down",
+      button: "left",
+      x: item.x,
+      y: MainTabs.height() + item.y
+    })
   end
 
   defp draw(state) do
@@ -88,13 +100,13 @@ defmodule TinyAxe.TUISectionsTest do
     end
   end
 
-  test "F1 through F5 and clicks select main sections without losing the original chat" do
+  test "clicks select main sections without losing the original chat" do
     state = mounted() |> draft("ordinary unsent draft")
     original = state.chats.active
 
     state =
-      Enum.reduce(Enum.with_index(@sections, 1), state, fn {section, number}, acc ->
-        acc = key(acc, "f#{number}")
+      Enum.reduce(@sections, state, fn section, acc ->
+        acc = open(acc, section)
         assert acc.section == section
         acc
       end)
@@ -102,8 +114,22 @@ defmodule TinyAxe.TUISectionsTest do
     state = open(state, :chat)
     assert state.chats.active == original
     assert input(state) == "ordinary unsent draft"
-    assert key(state, "f2") |> key("f1") |> Map.get(:section) == :chat
-    assert event(state, %Event.Key{code: "f2", kind: "release", modifiers: []}).section == :chat
+    assert open(state, :wallet) |> open(:chat) |> Map.get(:section) == :chat
+  end
+
+  test "function keys never navigate, trigger search, or alter the draft" do
+    for section <- @sections do
+      state = mounted() |> open(section) |> draft("keep this draft")
+
+      for number <- 1..12 do
+        after_key = key(state, "f#{number}")
+        assert after_key.section == section
+        assert after_key.search_mode == state.search_mode
+        assert after_key.run == nil
+        assert after_key.transcript == state.transcript
+        assert input(after_key) == "keep this draft"
+      end
+    end
   end
 
   test "main tabs retain the selected destination and valid click regions on narrow screens" do
@@ -120,7 +146,7 @@ defmodule TinyAxe.TUISectionsTest do
 
         for x <- item.x..(item.x + item.width - 1) do
           assert MainTabs.hit(resized, x, 0) == item.action
-          assert MainTabs.hit(resized, x, 1) == nil
+          assert MainTabs.hit(resized, x, MainTabs.height()) == nil
         end
       end
 
@@ -208,7 +234,7 @@ defmodule TinyAxe.TUISectionsTest do
     assert draw(state) =~ "nebulous marmalade"
     assert input(state) == ""
 
-    state = state |> key("f7") |> draft("C++") |> key("enter") |> finish()
+    state = state |> search_action({:mode, :literal}) |> draft("C++") |> key("enter") |> finish()
     assert state.search_mode == :literal
     assert state.memory_results.mode == :literal
     assert Enum.any?(state.memory_results.hits, &(&1.chat_id == id))
@@ -218,7 +244,7 @@ defmodule TinyAxe.TUISectionsTest do
     assert state.memory_results.query == "C:\\tmp\\source \"quoted\""
     assert Enum.any?(state.memory_results.hits, &(&1.chat_id == id))
 
-    state = key(state, "f8")
+    state = search_action(state, {:mode, :ask})
     assert state.search_mode == :ask
     assert state.run == nil
     assert state.local_only
@@ -227,7 +253,7 @@ defmodule TinyAxe.TUISectionsTest do
     assert state.run == nil
     assert state.local_only
     assert state.compacting == nil
-    assert key(state, "f6").search_mode == :words
+    assert search_action(state, {:mode, :words}).search_mode == :words
     refute_received {:remote_out, _}
   end
 

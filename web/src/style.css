@@ -281,6 +281,24 @@ main.fixed .home { height: 100%; display: flex; flex-direction: column; }
 .signin .problem { margin: 0; }
 #signout { padding: 2px 8px; font-size: 12px; }
 
+/* Images and files in Chat */
+.chat-send .attach { flex: none; align-self: stretch; padding: 0 10px; font-size: 16px; }
+.chat-box.dragging { outline: 2px dashed var(--accent); outline-offset: -4px; }
+.pending-files { list-style: none; margin: 0; padding: 8px 10px 0; display: flex; flex-wrap: wrap; gap: 6px; border-top: 1px solid var(--line); }
+.pending-files li { display: flex; align-items: center; gap: 6px; max-width: 100%; padding: 3px 4px 3px 6px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg); font-size: 12px; }
+.pending-files li.failed { border-color: var(--blocked); }
+.pending-files img { width: 28px; height: 28px; object-fit: cover; border-radius: 3px; }
+.pending-files .pending-name { max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pending-files .pending-state { color: var(--faint); white-space: nowrap; }
+.pending-files li.failed .pending-state { color: var(--blocked); }
+.pending-files button { padding: 0 6px; border: 0; background: none; color: var(--muted); font-size: 12px; }
+.attachments { display: flex; flex-wrap: wrap; gap: 6px; margin: 2px 0 8px; }
+.attachments .image-link { display: block; }
+.attachments img { display: block; max-width: min(320px, 100%); max-height: 240px; border-radius: var(--radius); border: 1px solid var(--line); }
+.attachments .image-wait { display: inline-block; padding: 24px 16px; border: 1px dashed var(--line); border-radius: var(--radius); color: var(--faint); font-size: 12px; }
+.attachments .file-link { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg); color: var(--text); font-size: 13px; overflow-wrap: anywhere; }
+.attachments .file-link .size { color: var(--faint); font-size: 12px; }
+
 /* Approvals on the Chat tab (tiny-axe P3) */
 .message.approval { border-color: color-mix(in srgb, var(--accent) 55%, transparent); padding-bottom: 10px; }
 .message.approval.purchase { border-color: color-mix(in srgb, var(--blocked) 60%, transparent); }

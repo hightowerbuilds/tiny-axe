@@ -42,14 +42,16 @@ defmodule TinyAxe.TUIExplainedTest do
     assert screen =~ "What tiny-axe can do"
     assert screen =~ "Getting around"
 
-    state = state |> key("f1") |> type("/explained")
+    chat = Enum.find(MainTabs.layout(state, 100), &(&1.action == {:section, :chat}))
+    state = event(state, %Event.Mouse{kind: "down", button: "left", x: chat.x, y: 0})
+    state = type(state, "/explained")
     assert state.section == :explained
   end
 
   test "it's a tab along the top: clicking it opens it" do
     state = mounted()
     tab = Enum.find(MainTabs.layout(state, 100), &(&1.action == {:section, :explained}))
-    assert tab.label == " Explained "
+    assert tab.label =~ "Explained"
 
     state = event(state, %Event.Mouse{kind: "down", button: "left", x: tab.x, y: 0})
     assert state.section == :explained

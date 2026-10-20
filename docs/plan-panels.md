@@ -1,6 +1,6 @@
 # Plan: the panel, the permission popup, and the route line
 
-Status (2026-10-12): P1–P3 built on branch `panels` (worktree `../tiny-axe-panels`).
+Status (2026-10-12): P1–P3 built on branch `panels` (the merged feature checkout was removed on 2026-10-19).
 
 Merged into main 2026-10-12 without the panel popup: the main tabs (Chat, Wallet, Gemma Search, Tokens, Remote; `TUI.MainTabs`, `TUI.FeaturePanels`) had replaced it. The permission popup and `/route` were kept.
 

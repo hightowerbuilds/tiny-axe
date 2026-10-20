@@ -1,6 +1,6 @@
 # Plan: chat with tiny-axe from lobsterattack.yachts
 
-Status (2026-10-12): R1 done (migration 0009 applied, ta-remote-* deployed, scripts/remote-check.ts 23/23). R2 done: `TinyAxe.Remote` (own Phoenix-channels client on `mint_web_socket`), live-checked. R3 done: the 🌐 chat in the TUI (`TUI.RemoteChat`), `/remote on|off`, live-checked with Gemma against the real site. R4 built: the site's existing Chat tab (home page) is the chat window, checked in a real browser against the real project (not deployed yet). Messages are taken up atomically, so two tiny-axes online never both answer. Branch `remote-chat` (worktree `../tiny-axe-remote`).
+Status (2026-10-12): R1 done (migration 0009 applied, ta-remote-* deployed, scripts/remote-check.ts 23/23). R2 done: `TinyAxe.Remote` (own Phoenix-channels client on `mint_web_socket`), live-checked. R3 done: the 🌐 chat in the TUI (`TUI.RemoteChat`), `/remote on|off`, live-checked with Gemma against the real site. R4 built: the site's existing Chat tab (home page) is the chat window, checked in a real browser against the real project (not deployed yet). Messages are taken up atomically, so two tiny-axes online never both answer. Branch `remote-chat` (subsequently merged; its feature checkout was removed on 2026-10-19).
 
 ## What the user asked for
 
@@ -115,7 +115,7 @@ Functions are named `ta-remote-token`, `-send`, `-pending`, `-reply`, and
   `<state_dir>/remote.json` for the next start; `/remote` says how it stands;
   🌐 in the status bar while it's on. Off by default.
 
-## Site side (lobsterattack)
+## Site side (`web/`)
 
 - The home page's **Chat tab** (already there as a placeholder) is the chat
   window (`src/remote.tsx`): the kept messages (`ta-remote-history`, fetched

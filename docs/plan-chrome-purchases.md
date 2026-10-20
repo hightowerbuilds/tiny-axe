@@ -1,6 +1,6 @@
 # Plan: purchases through Claude in Chrome
 
-Status (2026-10-12): P0 done; P1 and P2 built and live-checked, merged into main. P3 (approving on the Chat tab) designed below, building on branch `remote-approvals` (worktrees `../tiny-axe-approvals`, `../lobsterattack-approvals`).
+Status (2026-10-12): P0 done; P1 and P2 built and live-checked, merged into main. P3 (approving on the Chat tab) designed below, building on branch `remote-approvals` (subsequently merged; the website is now in `web/`, and the merged Tiny Axe checkout was removed on 2026-10-19).
 
 ## What the user asked for
 

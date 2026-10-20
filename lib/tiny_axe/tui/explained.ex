@@ -13,7 +13,7 @@ defmodule TinyAxe.TUI.Explained do
     {"Getting around",
      [
        {"Tabs",
-        "Chat, Wallet, Gemma Search, Tokens, Remote and Explained along the top. Click one, or press F1–F5 for the first five. /help opens this one."},
+        "Chat, Wallet, Gemma Search, Tokens, Remote and Explained along the top. Click a tab to open it. Buttons light up on hover in terminals that report mouse movement. /help opens this one. Function keys are left to your desktop."},
        {"Chats",
         "Inside Chat, the second row holds your conversations. + or /new starts one, alt+←/→ or ctrl+o switches, alt+1…9 picks one, /chat close closes the one on screen. Work keeps going in chats you're not looking at."},
        {"Keys",

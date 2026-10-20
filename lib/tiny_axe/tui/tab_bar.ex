@@ -8,7 +8,7 @@ defmodule TinyAxe.TUI.TabBar do
   alias ExRatatui.Layout.Rect
   alias ExRatatui.Style
   alias ExRatatui.Widgets.Paragraph
-  alias TinyAxe.TUI.{Chats, MainTabs}
+  alias TinyAxe.TUI.{Chats, Control, MainTabs}
 
   @max_tab_width 28
   @min_tab_width 18
@@ -33,7 +33,7 @@ defmodule TinyAxe.TUI.TabBar do
   @doc "The action at a screen coordinate; the hint row and unused cells do nothing."
   def hit(%{size: {width, height}} = state, x, y)
       when height > 1 and x >= 0 and x < width do
-    if Map.get(state, :section, :chat) == :chat and y == MainTabs.height() do
+    if Map.get(state, :section, :chat) == :chat and y == MainTabs.height() and y < height do
       state
       |> layout(width)
       |> Enum.find_value(fn tab ->
@@ -44,14 +44,19 @@ defmodule TinyAxe.TUI.TabBar do
 
   def hit(_state, _x, _y), do: nil
 
-  @doc "Widgets for the two-row strip at the top of the screen."
+  @doc "Conversation controls and the hint underneath them."
   def widgets(_state, %Rect{height: height}) when height <= 0, do: []
 
   def widgets(state, %Rect{} = area) do
     tabs =
       for tab <- layout(state, area.width) do
-        {%Paragraph{text: tab.label, style: style(tab)},
-         %Rect{x: area.x + tab.x, y: area.y, width: tab.width, height: 1}}
+        {Control.paragraph(state, {:chat_tab, tab.action}, tab.label, style(tab)),
+         %Rect{
+           x: area.x + tab.x,
+           y: area.y,
+           width: tab.width,
+           height: 1
+         }}
       end
 
     if area.height > 1 and area.width > 0 do
@@ -102,7 +107,15 @@ defmodule TinyAxe.TUI.TabBar do
 
   defp item(action, text, active?, activity, max_width) do
     {label, width} = label(text, max_width)
-    %{action: action, label: label, width: width, active?: active?, activity: activity}
+
+    %{
+      action: action,
+      text: text,
+      label: label,
+      width: width,
+      active?: active?,
+      activity: activity
+    }
   end
 
   defp label(text, max_width) when max_width >= 3 do
@@ -161,7 +174,7 @@ defmodule TinyAxe.TUI.TabBar do
   end
 
   defp resize(tab, width) do
-    {label, width} = label(String.trim(tab.label), width)
+    {label, width} = label(tab.text, width)
     %{tab | label: label, width: width}
   end
 

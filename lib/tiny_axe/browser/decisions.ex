@@ -138,7 +138,8 @@ defmodule TinyAxe.Browser.Decisions do
       "look more closely or use browser_handoff. After an action that sends, saves or buys " <>
       "something, check it worked with browser_verify (the action id from its result, and what " <>
       "the page should show); tell the user only what was confirmed. If an outcome is " <>
-      "unresolved, never repeat the action: verify it or tell the user." <>
+      "unresolved, never repeat the action: verify it or tell the user. " <>
+      TinyAxe.Browser.SiteGuides.instructions() <>
       if(Choices.mode() == :on, do: " " <> choose_instructions(), else: "")
   end
 

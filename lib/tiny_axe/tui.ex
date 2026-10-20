@@ -195,6 +195,8 @@ defmodule TinyAxe.TUI do
        # textarea's first visible row.
        pulse: Pulse.new(),
        welcome: Welcome.new(opts),
+       pointer: nil,
+       hover: nil,
        halt_on_exit: Keyword.get(opts, :halt_on_exit, false),
        # The chats put aside, which keep running; the active one's fields are
        # the ones here (TinyAxe.TUI.Chats lists which).
@@ -224,12 +226,31 @@ defmodule TinyAxe.TUI do
 
   ## Input
 
-  # Every event and message goes through these, so the conversation is saved
-  # outside this process after any change (see TinyAxe.Session).
+  # Pointer movement changes presentation only. Avoid saving conversations or
+  # redrawing for every cell crossed within the same button.
   @impl true
+  def handle_event(%Event.Mouse{kind: kind, x: x, y: y}, state)
+      when kind in ["moved", "drag", "up"],
+      do: move_pointer(state, {x, y})
+
+  def handle_event(%Event.FocusLost{}, state), do: move_pointer(state, nil)
+
+  # Other events and messages save conversation changes outside this process
+  # (see TinyAxe.Session).
   # A key answering another chat's question, or a message for a chat put
   # aside, is handled within that chat (TUI.Chats.within/3).
   def handle_event(event, state) do
+    before = state
+
+    state =
+      case event do
+        %Event.Mouse{x: x, y: y} -> %{state | pointer: {x, y}}
+        %Event.Key{kind: kind} when kind != "release" -> %{state | pointer: nil}
+        %Event.Paste{} -> %{state | pointer: nil}
+        %Event.Resize{} -> %{state | pointer: nil}
+        _ -> state
+      end
+
     # Navigation is handled before approval ownership routes keys to another
     # chat. Otherwise switching while answering a parked chat could swap the
     # wrong transcript or draft back onto the screen.
@@ -243,19 +264,46 @@ defmodule TinyAxe.TUI do
     |> RemoteChat.sync()
     |> next_question()
     |> Chats.relabeled()
-    |> saved(state)
+    |> saved(before)
+  end
+
+  defp move_pointer(state, position) do
+    next = sync_hover(%{state | pointer: position})
+    {:noreply, next, render?: next.hover != state.hover}
+  end
+
+  defp sync_hover(%{pointer: nil} = state), do: %{state | hover: nil}
+
+  defp sync_hover(%{pointer: {x, y}} = state) do
+    hover =
+      unless tab_navigation_blocked?(state) do
+        MainTabs.hit(state, x, y) || workspace_hover(state, x, y)
+      end
+
+    %{state | hover: hover}
+  end
+
+  defp workspace_hover(%{section: :chat} = state, x, y) do
+    if action = TabBar.hit(state, x, y), do: {:chat_tab, action}
+  end
+
+  defp workspace_hover(state, x, y) do
+    unless asked?(state) do
+      case state.section do
+        :search ->
+          case SearchWorkspace.hit(state, x, y) do
+            nil -> nil
+            {:command, _} when state.run != nil -> nil
+            action -> {:search, action}
+          end
+
+        section ->
+          if action = FeaturePanels.hit(state, x, y), do: {section, action}
+      end
+    end
   end
 
   defp tab_action(%Event.Key{kind: "release"}, _state), do: nil
-
-  defp tab_action(%Event.Key{code: code, modifiers: []}, _state)
-       when code in ~w(f1 f2 f3 f4 f5),
-       do:
-         {:section,
-          Enum.at(
-            [:chat, :wallet, :search, :tokens, :remote],
-            String.to_integer(String.trim_leading(code, "f")) - 1
-          )}
 
   defp tab_action(%Event.Key{code: "o", modifiers: ["ctrl"]}, %{section: :chat}), do: :next
   defp tab_action(%Event.Key{code: "left", modifiers: ["alt"]}, %{section: :chat}), do: :previous
@@ -353,12 +401,26 @@ defmodule TinyAxe.TUI do
 
   defp saved(result, before) do
     now = elem(result, 1)
-    now = if elem(result, 0) == :noreply, do: Welcome.sync(now), else: now
+    now = if elem(result, 0) == :noreply, do: now |> Welcome.sync() |> sync_hover(), else: now
     if now.session?, do: Chats.persist(now, before)
-    put_elem(result, 1, now)
+    result = put_elem(result, 1, now)
+
+    # A background update can replace a toolbar or open a modal under the
+    # stationary pointer, even when that update otherwise skips rendering.
+    if tuple_size(result) == 3 and elem(result, 0) == :noreply and now.hover != before.hover,
+      do: put_elem(result, 2, Keyword.put(elem(result, 2), :render?, true)),
+      else: result
   end
 
   defp on_event(%Event.Key{kind: "release"}, state), do: {:noreply, state}
+
+  defp on_event(%Event.FocusGained{}, state), do: {:noreply, state, render?: false}
+
+  # Function keys belong to the user's desktop. They neither navigate the
+  # app nor reach text/password entry if the terminal delivers them here.
+  defp on_event(%Event.Key{code: code}, state)
+       when code in ~w(f1 f2 f3 f4 f5 f6 f7 f8 f9 f10 f11 f12),
+       do: {:noreply, state}
 
   defp on_event(%Event.Key{code: "c", modifiers: ["ctrl"]}, state) do
     if state.card_flow, do: TinyAxe.Cards.discard_entry()

@@ -79,7 +79,7 @@ defmodule TinyAxe.Tools.Gate do
   alias TinyAxe.{Browser, Chrome, Leash, MCP, Ops, Purchases, Tools}
   alias TinyAxe.Agent.{Dispatch, ShellTool, SiteTool}
   alias TinyAxe.Desktop.OsRun
-  alias TinyAxe.Browser.{Choices, DeadEnds, Decisions, Examples, Outcomes}
+  alias TinyAxe.Browser.{Choices, DeadEnds, Decisions, Examples, Outcomes, SiteGuides}
   alias TinyAxe.Tools.{Policy, Redact}
 
   @http TinyAxe.Tools.GateHTTP
@@ -280,9 +280,10 @@ defmodule TinyAxe.Tools.Gate do
 
   @doc """
   The tools a task may use, as MCP tool definitions: its servers' tools, and
-  with a browser, the gate's own `browser_assess` and `browser_verify` (and
-  `browser_choose` while choosing is on), `dispatch_agents` when the task
-  is offered it (`driven_by/2`), and `shell_run` once a driver drives it.
+  with a browser, the gate's own `browser_site_guide`, `browser_assess` and
+  `browser_verify` (and `browser_choose` while choosing is on),
+  `dispatch_agents` when the task is offered it (`driven_by/2`), and
+  `shell_run` once a driver drives it.
   """
   @spec tools(map()) :: [map()]
   def tools(task) do
@@ -296,7 +297,11 @@ defmodule TinyAxe.Tools.Gate do
         |> Map.put("name", t.name)
       end
 
-    listed = if Enum.any?(all, &browser?/1), do: listed ++ Decisions.definitions(), else: listed
+    listed =
+      if Enum.any?(all, &browser?/1),
+        do: listed ++ [SiteGuides.definition() | Decisions.definitions()],
+        else: listed
+
     listed = if dispatches?(task), do: listed ++ [Dispatch.definition()], else: listed
     listed = if shells?(task), do: listed ++ [ShellTool.definition()], else: listed
 
@@ -641,6 +646,15 @@ defmodule TinyAxe.Tools.Gate do
           policy: %{"gate" => true, "site" => true}
         }
 
+      own == SiteGuides.name() and Enum.any?(tools, &browser?/1) ->
+        %{
+          name: own,
+          server: nil,
+          tool: own,
+          definition: SiteGuides.definition(),
+          policy: %{"gate" => true, "site_guide" => true}
+        }
+
       Decisions.owns?(own) and Enum.any?(tools, &browser?/1) ->
         [definition] = for d <- Decisions.definitions(), d["name"] == own, do: d
         %{name: own, server: nil, tool: own, definition: definition, policy: %{"gate" => true}}
@@ -691,6 +705,9 @@ defmodule TinyAxe.Tools.Gate do
           {:refused, why} -> {:refused, why, task}
           {class, reason, plan} -> {class, reason, Map.put(task, :shell, plan)}
         end
+
+      gate?(tool) and tool.name == SiteGuides.name() ->
+        {:read, "reads a bundled site planning reference", task}
 
       gate?(tool) and tool.name == "browser_verify" ->
         case find_action(task.id, args["action_id"]) do
@@ -1555,6 +1572,9 @@ defmodule TinyAxe.Tools.Gate do
 
   defp decide(_task, %{policy: %{"site" => true}}, args, _class, _allowed),
     do: {:ran, SiteTool.run(args)}
+
+  defp decide(_task, %{policy: %{"site_guide" => true}}, args, _class, _allowed),
+    do: {:ran, SiteGuides.run(args)}
 
   # Waits here, in the HTTP request, for the sub-agents' results.
   defp decide(task, %{policy: %{"dispatch" => true}}, args, _class, _allowed),

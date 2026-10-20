@@ -5,7 +5,7 @@ defmodule TinyAxe.TUI.FeaturePanels do
   alias ExRatatui.Layout.Rect
   alias ExRatatui.Widgets.{Block, Paragraph}
   alias TinyAxe.{Account, Cards, Purchases, Remote}
-  alias TinyAxe.TUI.{CardFlow, Chats, MainTabs, RemoteChat, TokenDash}
+  alias TinyAxe.TUI.{CardFlow, Chats, Control, MainTabs, RemoteChat, TokenDash}
 
   @card_fields ~w(label brand last4 purpose merchants per_purchase_max monthly_max cvc pin remember expires_at)a
 
@@ -56,26 +56,28 @@ defmodule TinyAxe.TUI.FeaturePanels do
     actions =
       case state.section do
         :wallet ->
-          [{:add_card, "a Add card"}, {:refresh, "r Refresh"}]
+          [{:add_card, "Add card"}, {:refresh, "Refresh"}]
 
         :tokens ->
-          [{:refresh, "r Refresh"}]
+          [{:refresh, "Refresh"}]
 
         :remote ->
           [
-            {:enable, "o Enable"},
-            {:disable, "d Disable"},
-            {:open_chat, "c Open chat"},
-            {:refresh, "r Refresh"}
+            {:enable, "Enable"},
+            {:disable, "Disable"},
+            {:open_chat, "Open chat"},
+            {:refresh, "Refresh"}
           ]
 
         :explained ->
           []
       end
 
+    budget = div(max(width, 0), max(length(actions), 1))
+
     {items, _} =
       Enum.map_reduce(actions, 0, fn {action, label}, x ->
-        label = "[" <> label <> "] "
+        label = Control.label(label, budget)
         item_width = min(String.length(label), max(width - x, 0))
         {%{action: action, label: label, x: x, width: item_width}, x + item_width}
       end)
@@ -88,8 +90,16 @@ defmodule TinyAxe.TUI.FeaturePanels do
   def widgets(state, %Rect{} = area) do
     toolbar =
       for item <- toolbar(state, area.width) do
-        {%Paragraph{text: item.label, style: %Style{fg: :cyan, modifiers: [:bold]}},
-         %Rect{x: area.x + item.x, y: area.y, width: item.width, height: 1}}
+        {Control.paragraph(state, {state.section, item.action}, item.label, %Style{
+           fg: :cyan,
+           modifiers: [:bold]
+         }),
+         %Rect{
+           x: area.x + item.x,
+           y: area.y,
+           width: item.width,
+           height: 1
+         }}
       end
 
     panel = state.panels[state.section]
@@ -109,22 +119,23 @@ defmodule TinyAxe.TUI.FeaturePanels do
     toolbar ++ if(body.height > 0, do: [{content, body}], else: [])
   end
 
+  @doc "The toolbar action at a screen coordinate, shared by clicks and hover."
+  def hit(%{size: {width, height}} = state, x, y) when x >= 0 and x < width and y < height do
+    if y == MainTabs.height() do
+      state
+      |> toolbar(width)
+      |> Enum.find_value(fn item ->
+        if x >= item.x and x < item.x + item.width, do: item.action
+      end)
+    end
+  end
+
+  def hit(_state, _x, _y), do: nil
+
   def event(%Event.Key{kind: "release"}, state), do: {:noreply, state}
 
-  def event(%Event.Mouse{kind: "down", button: "left", x: x, y: y}, state) do
-    {width, _} = state.size
-
-    action =
-      if y == MainTabs.height() do
-        state
-        |> toolbar(width)
-        |> Enum.find_value(fn item ->
-          if x >= item.x and x < item.x + item.width, do: item.action
-        end)
-      end
-
-    act(state, action)
-  end
+  def event(%Event.Mouse{kind: "down", button: "left", x: x, y: y}, state),
+    do: act(state, hit(state, x, y))
 
   def event(%Event.Mouse{kind: "scroll_up"}, state), do: {:noreply, scroll(state, -3)}
   def event(%Event.Mouse{kind: "scroll_down"}, state), do: {:noreply, scroll(state, 3)}
@@ -320,7 +331,9 @@ defmodule TinyAxe.TUI.FeaturePanels do
     )
   end
 
-  defp page(%{size: {_, height}}), do: max(height - MainTabs.height() - 3, 1)
+  defp page(%{size: {_, height}}),
+    do: max(height - MainTabs.height() - 3, 1)
+
   defp bottom(state), do: max(length(lines(state)) - page(state), 0)
   defp title(:wallet), do: "Wallet"
   defp title(:tokens), do: "Tokens"

@@ -1,7 +1,7 @@
 defmodule TinyAxe.Remote.Api do
   @moduledoc """
-  The remote chat's edge functions on Supabase (lobsterattack's
-  `supabase/functions/ta-remote-*`), each a JSON POST with
+  The remote chat's edge functions on Supabase (this repository's
+  `web/supabase/functions/ta-remote-*`), each a JSON POST with
   `Authorization: Bearer …`: tiny-axe's site key for `token/3`, the session
   it gives for the rest. Errors never carry the key or the session.
   """

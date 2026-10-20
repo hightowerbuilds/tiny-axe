@@ -5,7 +5,8 @@ defmodule TinyAxe.Remote.FilesTest do
 
   defp msg(body), do: %{id: "m1", body: body, created_at: "2026-10-15T00:00:00Z"}
 
-  defp file(id, name, type, size), do: %{"id" => id, "name" => name, "type" => type, "size" => size}
+  defp file(id, name, type, size),
+    do: %{"id" => id, "name" => name, "type" => type, "size" => size}
 
   defp links(map), do: fn _ids -> map end
 
@@ -26,19 +27,30 @@ defmodule TinyAxe.Remote.FilesTest do
 
   test "images and PDFs are named, saying tiny-axe can't open them yet" do
     got =
-      Files.fold(msg(""), [file("i", "shot.png", "image/png", 2048), file("p", "a.pdf", "application/pdf", 5 * 1024 * 1024)],
+      Files.fold(
+        msg(""),
+        [
+          file("i", "shot.png", "image/png", 2048),
+          file("p", "a.pdf", "application/pdf", 5 * 1024 * 1024)
+        ],
         links: links(%{"i" => "u", "p" => "u"}),
         download: fn _, _ -> flunk("nothing to download") end
       )
 
     assert got.body =~ ~r/\AFiles sent with this message:/
-    assert got.body =~ "**shot.png** (image/png, 2 KB): an image. tiny-axe can't look at images yet."
-    assert got.body =~ "**a.pdf** (application/pdf, 5.0 MB): tiny-axe can't open this kind of file yet."
+
+    assert got.body =~
+             "**shot.png** (image/png, 2 KB): an image. tiny-axe can't look at images yet."
+
+    assert got.body =~
+             "**a.pdf** (application/pdf, 5.0 MB): tiny-axe can't open this kind of file yet."
   end
 
   test "a text file that's too big, or can't be fetched, is named and says why" do
     got =
-      Files.fold(msg("x"), [file("big", "big.csv", "text/csv", 100_000), file("gone", "g.txt", "text/plain", 10)],
+      Files.fold(
+        msg("x"),
+        [file("big", "big.csv", "text/csv", 100_000), file("gone", "g.txt", "text/plain", 10)],
         links: links(%{"big" => "u1", "gone" => "u2"}),
         download: fn "u2", _ -> {:error, "404"} end
       )

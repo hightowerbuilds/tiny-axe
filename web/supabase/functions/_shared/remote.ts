@@ -112,7 +112,7 @@ export async function ownerForSession(token: string): Promise<string | null> {
   return account ? data.user.id : null;
 }
 
-export const COLUMNS = "id, role, body, status, reply_to, conversation, created_at, updated_at";
+export const COLUMNS = "id, role, body, status, reply_to, conversation, attachments, created_at, updated_at";
 /** A conversation's id, as the page sends it. */
 export const CONVERSATION = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 export const MAX_BODY = 20000;
@@ -123,3 +123,37 @@ export const APPROVAL_COLUMNS =
   "id, message_id, kind, body, nonce, salt, iterations, status, outcome, created_at, expires_at, updated_at";
 export const APPROVAL_KINDS = new Set(["purchase", "tool", "model", "command"]);
 export const OUTCOMES = new Set(["approved", "denied", "wrong_pin", "expired", "withdrawn", "refused"]);
+
+// Files (images and files in Chat): kept in the private relay-files bucket,
+// reached only through signed links.
+export const BUCKET = "relay-files";
+export const MAX_FILE = 10 * 1024 * 1024;
+export const MAX_FILES = 10;
+export const FILE_TYPES = new Set([
+  "image/png",
+  "image/jpeg",
+  "image/gif",
+  "image/webp",
+  "application/pdf",
+  "text/plain",
+  "text/markdown",
+  "text/csv",
+  "application/json",
+]);
+export const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+/** A file name made safe for a storage path: no folders, no odd characters. */
+export function safeName(name: string): string {
+  const base = name.split(/[\\/]/).pop() ?? "";
+  const clean = base.normalize("NFKD").replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^[-.]+|[-.]+$/g, "").slice(0, 100);
+  return clean || "file";
+}
+
+/**
+ * The owner behind a request: a session of a tiny-axe account (the browser),
+ * or an agent's key (tiny-axe, BusterClaw). A session is a JWT; a key isn't.
+ */
+export async function ownerForEither(req: Request): Promise<string | null> {
+  const token = bearer(req);
+  return token.startsWith("eyJ") ? ownerForSession(token) : ownerForKey(token);
+}

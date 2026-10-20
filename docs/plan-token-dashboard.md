@@ -1,7 +1,6 @@
 # Plan: `/token`, a small dashboard of Haiku and Jev usage
 
-Status (2026-10-12): T1 (the numbers) and T2 (the popup) built; T3 (a real check) next. Branch `token-dashboard` (worktree
-`../tiny-axe-lobster`).
+Status (2026-10-12): T1 (the numbers) and T2 (the popup) built; T3 (a real check) next. Branch `token-dashboard` (the merged feature checkout was removed on 2026-10-19).
 
 ## What the user asked for
 

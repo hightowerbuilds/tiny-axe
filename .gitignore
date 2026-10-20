@@ -25,3 +25,6 @@ tiny_axe-*.tar
 /log/
 .env
 
+
+# Keep feature checkouts inside this repository, outside tracked source.
+/.worktrees/

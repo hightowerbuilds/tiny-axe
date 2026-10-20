@@ -1,6 +1,6 @@
 # Plan: changing this computer
 
-Status (2026-10-12): built through O5 (sections "as built" below). Branch `os-control` (worktree ../tiny-axe-os).
+Status (2026-10-12): built through O5 (sections "as built" below). Branch `os-control` (the merged feature checkout was removed on 2026-10-19).
 
 Goal: tiny-axe can change the computer it runs on (theme, display, audio,
 wifi, bluetooth, keybindings, installed apps, services, settings) when asked.

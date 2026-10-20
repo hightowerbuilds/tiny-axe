@@ -1,5 +1,11 @@
 # Plan: LobsterAttack, tiny-axe's hosted home
 
+**Repository update, 2026-10-19:** the website, API, and Supabase sources now
+live in [`web/`](../web/README.md) in this repository, with the website's
+Git history preserved. The old sibling feature checkouts were removed once
+merged; SubQ remains in `.worktrees/subq`. The decisions and milestones below
+describe the earlier development layout.
+
 **Local memory update, 2026-10-12:** account setup is now optional and automatic chat sync defaults to off. Local memory conversations carry `local_only: true` and are excluded even from explicit sync. `/memory` uses a local SQLite index and local Gemma, independently of the remote site tools. See [the local memory plan](plan-local-memory.md). These defaults supersede the mandatory account and automatic upload behavior described below.
 
 
@@ -13,8 +19,8 @@ history and the remote chat; the MCP server is `site` (`chat_search`,
 
 Status (2026-10-11): L1 and L2 built (lobsterattack branch `tiny-axe-home`,
 not pushed or deployed; migration 0006 applied to the Supabase project 2026-10-11). Site work in
-`../lobsterattack` (repo hightowerbuilds/lobsterattack, deployed by Vercel);
-tiny-axe work on branch `lobsterattack` (worktree `../tiny-axe-lobster`).
+the then-separate hightowerbuilds/lobsterattack repo (now `web/`, deployed by Vercel);
+tiny-axe work on branch `lobsterattack` (its merged feature checkout has since been removed).
 
 ## What the user asked for
 
@@ -234,7 +240,7 @@ go-ahead.
    in their own colour. Tested through the gate (no sends nothing, yes sends
    it) and end to end against the real site API.
 5. **L5, local site removed.** Done 2026-10-11: `graph/` is deleted (its
-   reader, viewer and tests live in lobsterattack now), with
+   reader, viewer and tests moved to LobsterAttack, now `web/`), with
    `tiny-axe graph`, its install step and the dev launcher's build; the next
    `mix tiny_axe.install` removes an installed copy
    (`~/.local/share/tiny-axe/graph`).
@@ -247,7 +253,7 @@ go-ahead.
   there for the posts API).
 - **Vercel:** env vars for the deploy (`SUPABASE_URL`,
   `SUPABASE_SERVICE_ROLE_KEY`, `CORS_ORIGIN`); approving each deploy. For
-  local development, the same values in `../lobsterattack/.env` (not in the
+  local development, the same values in `web/.env` (not in the
   fresh clone: the old one was on the Mac).
 - Neither the `vercel` nor the `supabase` CLI is installed here.
 

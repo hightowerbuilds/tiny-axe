@@ -3,7 +3,9 @@ defmodule TinyAxe.TUI.MainTabs do
 
   alias ExRatatui.Layout.Rect
   alias ExRatatui.Style
-  alias ExRatatui.Widgets.Paragraph
+  alias TinyAxe.TUI.Control
+
+  @height 1
 
   @sections [
     {:chat, "Chat", "Chat"},
@@ -14,7 +16,7 @@ defmodule TinyAxe.TUI.MainTabs do
     {:explained, "Explained", "Help"}
   ]
 
-  def height, do: 1
+  def height, do: @height
 
   @doc "Primary tab click regions, with the current section retained at any positive width."
   def layout(_state, width) when width <= 0, do: []
@@ -24,14 +26,12 @@ defmodule TinyAxe.TUI.MainTabs do
 
     full =
       @sections
-      |> Enum.with_index(1)
-      |> Enum.map(fn {{section, name, _short}, index} ->
-        # F1–F5 for the first five; Explained is clicked or /help.
-        item(section, if(index <= 5, do: " F#{index} #{name} ", else: " #{name} "), active)
-      end)
+      |> Enum.map(fn {section, name, _short} -> item(section, Control.label(name), active) end)
 
     compact =
-      Enum.map(@sections, fn {section, _name, short} -> item(section, " #{short} ", active) end)
+      Enum.map(@sections, fn {section, _name, short} ->
+        item(section, Control.label(short), active)
+      end)
 
     tabs =
       cond do
@@ -46,9 +46,9 @@ defmodule TinyAxe.TUI.MainTabs do
     tabs
   end
 
-  @doc "Only the primary row is clickable; omitted tabs remain available through F1–F5 and /help."
-  def hit(%{size: {width, height}} = state, x, 0)
-      when height > 0 and x >= 0 and x < width do
+  @doc "Only the primary navigation is clickable; labels shorten to fit narrow terminals."
+  def hit(%{size: {width, height}} = state, x, y)
+      when y >= 0 and y < @height and y < height and x >= 0 and x < width do
     state
     |> layout(width)
     |> Enum.find_value(fn tab ->
@@ -67,8 +67,8 @@ defmodule TinyAxe.TUI.MainTabs do
           do: %Style{fg: :black, bg: {:rgb, 245, 163, 78}, modifiers: [:bold]},
           else: %Style{fg: :gray, modifiers: [:bold]}
 
-      {%Paragraph{text: tab.label, style: style},
-       %Rect{x: area.x + tab.x, y: area.y, width: tab.width, height: 1}}
+      {Control.paragraph(state, tab.action, tab.label, style),
+       %Rect{x: area.x + tab.x, y: area.y, width: tab.width, height: min(area.height, height())}}
     end
   end
 
@@ -92,21 +92,7 @@ defmodule TinyAxe.TUI.MainTabs do
     @sections
     |> Enum.slice(first, slots)
     |> Enum.map(fn {section, _name, short} ->
-      label =
-        if tab_width >= 4,
-          do: " " <> clip(short, tab_width - 2) <> " ",
-          else: clip(short, tab_width)
-
-      item(section, label, active)
+      item(section, Control.label(short, tab_width), active)
     end)
-  end
-
-  # Destination names are fixed ASCII; only the one-cell ellipsis is added.
-  defp clip(label, width) do
-    cond do
-      String.length(label) <= width -> label
-      width <= 2 -> String.slice(label, 0, width)
-      true -> String.slice(label, 0, width - 1) <> "…"
-    end
   end
 end

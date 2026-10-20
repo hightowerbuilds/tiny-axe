@@ -34,6 +34,18 @@ if api_key && config_env() != :test do
   config :tiny_axe, decider: TinyAxe.Decider.Jev
 end
 
+# Personal shopping context stays in the user's environment, not in a
+# bundled site guide. Tests supply their own setting.
+if config_env() != :test do
+  case System.get_env("TINY_AXE_SHOPPING_ZIP") do
+    zip when is_binary(zip) ->
+      if Regex.match?(~r/\A[0-9]{5}\z/, zip), do: config(:tiny_axe, shopping_zip: zip)
+
+    _ ->
+      :ok
+  end
+end
+
 # An installed copy (a release) is started by the `tiny-axe` launcher, which
 # passes the folder it was run in and any --dir/--model/--decider options.
 if System.get_env("RELEASE_NAME") do

@@ -435,3 +435,11 @@ verify_jwt = false
 
 [functions.ta-remote-approve]
 verify_jwt = false
+
+# Files in Chat: ta-remote-upload takes a session, ta-remote-file a session or
+# an agent's key (not a JWT).
+[functions.ta-remote-upload]
+verify_jwt = false
+
+[functions.ta-remote-file]
+verify_jwt = false

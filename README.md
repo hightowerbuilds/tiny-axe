@@ -3,6 +3,39 @@
 A terminal UI that helps small local models handle code and writing tasks by
 wrapping them in a Jev-style decision layer: **route → generate → check → verify**.
 
+## Repository layout
+
+The application and its hosted website live in this repository:
+
+| Path | Contents |
+| --- | --- |
+| `lib/`, `config/`, `priv/` | Terminal application, browser tools, and desktop controls |
+| `test/`, `eval/` | Application tests and evaluations |
+| `web/` | Lobster Attack website, API, and Supabase functions and migrations |
+| `docs/` | Design plans and reviews |
+| `.worktrees/` | Ignored local feature checkouts; the unmerged SubQ work is in `.worktrees/subq` |
+
+Run Mix commands from the repository root. Run website commands from `web/`;
+see [website setup and deployment](web/README.md). The two applications keep
+their own dependencies and environment files.
+
+Keep future feature checkouts here instead of creating sibling directories:
+
+```sh
+git worktree add .worktrees/my-feature -b my-feature
+# After merging and preserving any local-only files:
+git worktree remove .worktrees/my-feature
+```
+
+On 2026-10-19, the 16 merged sibling checkouts were removed, SubQ was moved
+inside this directory, and Lobster Attack was imported into `web/` with its
+Git history. The website's pending changes were preserved and included in
+the [October 19 build](docs/build-logs/2026-10-19.md).
+The local recovery snapshot is in `.git/consolidation/2026-10-19/`: it holds
+the original website Git metadata, source snapshot, staged/unstaged patches,
+and a bundle of Tiny Axe's pre-consolidation refs. It contains local settings
+and is not part of the tracked source.
+
 ## Setup
 
 Requirements: Linux, [mise](https://mise.jdx.dev) (pins Elixir 1.19 / Erlang 28 via `mise.toml`), [Ollama](https://ollama.com), and [bubblewrap](https://github.com/containers/bubblewrap) 0.9+ (`bwrap`) for sandboxed code checks and commands. `fd` and `ripgrep` are used when present; `wl-copy`, `xclip` or `xsel` for `ctrl+y`.
@@ -39,11 +72,11 @@ tiny-axe needs Ollama. If it isn't running when tiny-axe starts, tiny-axe starts
 
 This builds a release (it carries its own Erlang runtime, so it doesn't need the repo or `mix`) into `~/.local/share/tiny-axe/release`, and a launcher into `~/.local/bin/tiny-axe`. Settings, such as `TYPESAFE_API_KEY=…`, live in `~/.config/tiny-axe/env`; the first install copies this repo's `.env` there. Logs and plan journals go to `~/.local/state/tiny-axe/`. Run the install again after pulling changes. In development, `mix tiny_axe` (which starts in your home folder) or `bin/tiny-axe-dev` (which starts where you run it) run straight from the repo.
 
-The top row contains **Chat**, **Wallet**, **Gemma Search**, **Tokens**, and **Remote**. Click a main tab or press `F1`–`F5`. Each opens its own workspace; the conversation tabs appear underneath only in Chat. Moving between workspaces preserves your selected conversation, unsent drafts, and background work.
+The top row contains **Chat**, **Wallet**, **Gemma Search**, **Tokens**, **Remote**, and **Explained**. Click a tab to open its workspace; tabs and toolbar buttons light up on hover in terminals that report mouse movement. Function keys are left to the desktop. The conversation tabs appear underneath only in Chat. Moving between workspaces preserves your selected conversation, unsent drafts, and background work.
 
 - **Chat:** conversations, code, tools, and approvals, with a second row of conversation tabs.
 - **Wallet:** masked saved cards, purchase limits and allowed shops, secure Add Card, and Refresh. Opening Wallet does not enable purchases.
-- **Gemma Search:** words/phrases (`F6`), literal text (`F7`), or questions answered by local Gemma (`F8`). Type a query and press Enter. The toolbar also offers archive Status (`F9`), background Review on (`F10`), Pause (`F11`), and Next results (`F12`). Search has its own local conversation and draft; no query is sent to a hosted model.
+- **Gemma Search:** click Words/phrase, Literal, or Ask Gemma, then type a query and press Enter. The toolbar also offers archive Status, background Review on, Pause, and Next results. Search has its own local conversation and draft; no query is sent to a hosted model.
 - **Tokens:** the token dashboard as a full page, updated as calls finish. `r` refreshes; arrows and page keys scroll, and left/right pan wide rows.
 - **Remote:** connection status, configured account, message queue, Enable, Disable, and Open chat. Enable and Disable change the remembered connection setting; selecting the tab only reads status.
 
@@ -115,6 +148,26 @@ See [docs/plan-chrome-purchases.md](docs/plan-chrome-purchases.md) (P3).
 `/leash on` gives the browser agent a longer leash for the session. Browser actions run without asking, on any site and in your own Chrome too. An order whose checks all pass (what you asked for, the per-order and daily limits, the shop, the card's rules) is placed without asking, with a receipt line afterwards. Commands, a card's PIN and the 🌐 remote chat still ask, and `/leash off` puts the questions back. A purchase request that doesn't name a maximum price uses the per-order limit as its maximum. After an agent's turn, a reply that carries its task on (an address it asked for, "yes", "go on") goes back to the agent, not to a plain answer. See [docs/plan-leash.md](docs/plan-leash.md).
 
 tiny-axe remembers browser paths that didn't work, per site (dead ends). Each failed or unconfirmed action is kept by site, page, action and label for 30 days. Jev judges whether it's a real dead end or a one-off, and two failures make it a dead end. When the agent reaches a site, it's told that site's dead ends, and it can't repeat one that fails again in the same task. `mix tiny_axe.dead_ends` lists them and `mix tiny_axe.dead_ends forget HOST` (or `--all`) forgets them.
+
+Browser agents can retrieve a versioned site guide with `browser_site_guide`.
+The first is [Home Depot US](priv/browser/sites/home_depot_us.json): thirteen
+proposed operations, eleven decision questions and thirteen acceptance scenarios.
+Pass `url: "https://www.homedepot.com"` for its index, or use `workflow` to load
+`repair_solution`, `price_comparison` or `tool_reviews` in one call. These
+bundles avoid retrieving shared context repeatedly; no end-to-end speedup has
+been measured yet. A `capability` such as `check_fulfillment` still retrieves
+one operation. Repair research starts with the cause and minimum remedy;
+tool comparisons include necessary batteries and chargers; review analysis
+keeps variants, incentive labels and sampling limits visible.
+The shared driver prompt directs Home Depot tasks to consult it. This is a
+documentation seed, with **zero live workflows validated**; its proposed
+questions have not been evaluated with Jev or Snap. Retrieval makes no network
+or model calls and changes no action or purchase controls. Sources, missing
+coverage and the requirements for promoting tested workflows are in the guide.
+Image analysis remains deferred. Set `TINY_AXE_SHOPPING_ZIP` to a five-digit
+ZIP in your private environment (`~/.config/tiny-axe/env` for the installed
+CLI) for a default research location. An explicit task location takes precedence;
+the default does not claim that a store is selected or stock is confirmed.
 
 Mention files or folders with `@path` (relative to the project, `~/…` or absolute) to give them to the model. Otherwise the decider picks the project files a request is about.
 
