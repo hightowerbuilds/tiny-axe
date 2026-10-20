@@ -1,0 +1,30 @@
+{
+  "name": "lobster-attack",
+  "version": "0.1.0",
+  "private": true,
+  "description": "tiny-axe's hosted home: its chat history and remote chat (Solid + Vite Plus, Hono API).",
+  "scripts": {
+    "dev": "vp dev",
+    "build": "vp build",
+    "check": "vp check",
+    "api:dev": "bun run --hot api/_server.ts",
+    "api:start": "bun run api/_server.ts",
+    "test": "bun test api/test",
+    "tinyaxe-key": "bun scripts/tinyaxe-key.ts"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.57.4",
+    "@tanstack/solid-query": "^5.104.2",
+    "hono": "^4.12.10",
+    "marked": "18.0.14",
+    "solid-js": "1.9.15"
+  },
+  "devDependencies": {
+    "bun-types": "^1.3.11",
+    "typescript": "^5.9.3",
+    "vite": "^7.1.7",
+    "vite-plugin-solid": "^2.11.14",
+    "vite-plus": "^0.1.15"
+  },
+  "packageManager": "bun@1.3.10"
+}
