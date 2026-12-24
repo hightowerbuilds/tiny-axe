@@ -38,15 +38,6 @@ config :tiny_axe, browser_choose: :off
 # so other tests' journals and results are as before.
 config :tiny_axe, browser_examples: :off, browser_examples_persist: false
 
-# No account step in tests; tests reach the site through Req.Test (TinyAxe.Account).
-config :tiny_axe, :site,
-  url: "http://site.test",
-  required: false,
-  req_options: [plug: {Req.Test, TinyAxe.Account}]
-
-# Never open the real browser from a test (TinyAxe.Site.open_in_browser/1).
-config :tiny_axe, :site, opener: false
-
 # One state folder for the whole suite: a failure in one test mustn't become
 # a dead end in the next (TinyAxe.Browser.DeadEnds); their own tests switch it on.
 config :tiny_axe, :dead_ends, enabled: false
@@ -57,6 +48,3 @@ config :tiny_axe, desktop_runner: TinyAxe.FakeDesktop
 config :tiny_axe, :desktop,
   ghostty_config: Path.join(System.tmp_dir!(), "tiny_axe_test_ghostty_#{System.pid()}"),
   hypr_look: Path.join(System.tmp_dir!(), "tiny_axe_test_looknfeel_#{System.pid()}.lua")
-
-# Remote approvals' PIN hash, cheap in tests (600k on the machine).
-config :tiny_axe, :remote_approvals, iterations: 1_000

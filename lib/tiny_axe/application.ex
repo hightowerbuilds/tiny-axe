@@ -33,17 +33,9 @@ defmodule TinyAxe.Application do
         TinyAxe.Cards,
         # Token use by Haiku, Jev and the local model, for /token.
         TinyAxe.Usage,
-        # The site account: its password, while it's being typed, lives only here.
-        TinyAxe.Account,
-        # The approval PIN for the Chat tab (/remote pin): while it's typed, it lives only here.
-        TinyAxe.Remote.Approvals,
         # The user's MCP servers, one supervised connection each (TinyAxe.MCP).
         {Registry, keys: :unique, name: TinyAxe.MCP.Registry},
         {DynamicSupervisor, name: TinyAxe.MCP.Supervisor, strategy: :one_for_one},
-        # Sends the chats to the user's page of the site.
-        TinyAxe.Sync,
-        # Remote chat: a websocket out to Supabase Realtime, for the site's Chat tab.
-        TinyAxe.Remote,
         # The tool gate, and its MCP endpoint on 127.0.0.1 (a port the OS picks).
         # Paths that didn't work, per site (TinyAxe.Browser.DeadEnds).
         TinyAxe.Browser.DeadEnds,
@@ -74,7 +66,6 @@ defmodule TinyAxe.Application do
         Task.start(fn ->
           TinyAxe.MCP.start_configured()
           if TinyAxe.Browser.available?(), do: TinyAxe.Browser.start()
-          if TinyAxe.Site.available?(), do: TinyAxe.Site.start()
         end)
 
     result

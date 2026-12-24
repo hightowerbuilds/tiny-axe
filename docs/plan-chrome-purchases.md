@@ -1,12 +1,11 @@
 # Plan: purchases through Claude in Chrome
 
-Status (2026-10-12): P0 done; P1 and P2 built and live-checked, merged into main. P3 (approving on the Chat tab) designed below, building on branch `remote-approvals` (subsequently merged; the website is now in `web/`, and the merged Tiny Axe checkout was removed on 2026-10-19).
+P0, P1 and P2 were completed and merged in October 2026.
 
 ## What the user asked for
 
 tiny-axe uses Claude in Chrome (the user's real Chrome, with its logged-in
-shops) and its main purpose there is to **complete purchases**, from the TUI
-and from the site's Chat tab (remote chat) alike.
+shops) to complete purchases from the TUI.
 
 Everything in `plan-browser-and-cli-models.md` § C still holds (the user
 approved it): no model sees or types card details; only a human, typing the
@@ -68,26 +67,13 @@ shop's saved card).
    the page. Code builds the summary from it (shop from the tab's URL, items,
    total, card as shown) and runs the checks (intent maximum, caps, currency,
    Jev on the items). A failed check can't be approved.
-4. **The user types the exact total**: in the TUI's red popup at the
-   machine, or on the **Chat tab** for a remote chat (below).
+4. **The user types the exact total** in the terminal approval popup.
 5. **One click, rechecked.** The agent reads the page once more and clicks
    again; the gate lets exactly that click through only if the shop, the
    total and the button's ref and label are unchanged. Otherwise it goes
    back to the user. One permit, one click.
 6. **Receipt:** the agent reads the confirmation page; the hook gives it to
    the gate, which journals it (`<state>/purchases/<id>/`), as now.
-
-### Remote: approving on the Chat tab
-
-- A held purchase in the 🌐 chat goes to the page as an approval card: the
-  summary, failed checks, and a box to **type the exact total**, plus
-  Cancel. It waits up to 10 minutes, then it's refused.
-- New edge function `ta-remote-approve` (owner session) saves the answer;
-  it reaches tiny-axe on the channel. tiny-axe checks the typed total in
-  code, like the TUI does.
-- The same card, with Approve / Deny, covers the other "needs a yes" asks in
-  remote chats (acts off the shop, commands that change things), so remote
-  chats stop refusing everything. That's the start of the security pass.
 
 ## P0 findings (2026-10-12, claude 2.1.296, Haiku 5.5, the fixture shop in the user's Chrome)
 
@@ -115,7 +101,7 @@ Run: `claude -p --model claude-haiku-5-5 --setting-sources local --settings
   no PostToolUse came back for it. Haiku used it even when told not to. The
   gate refuses batches ("one call at a time").
 - **Waiting works:** a permission answer that took 150 s was waited for. The
-  driver also sets `MCP_TOOL_TIMEOUT` high, for remote approvals (10 min).
+  driver sets `MCP_TOOL_TIMEOUT` to allow time for approvals.
 - The order on the fixture went through only after the gate allowed the
   click (order `TA-1001`).
 
@@ -172,73 +158,6 @@ Haiku told the user it hadn't ordered.
   confirm → read → one click → receipt `TA-1001`; journal `intent → summary
   → confirmed → clicking → clicked → receipt`.
 
-## P3: approving from the Chat tab (designed 2026-10-12)
-
-### The user's choices
-
-- **An approval PIN** proves it's the user, not just someone with the site
-  login: set at the machine (`/remote pin`, 6 to 64 characters), never
-  stored on the site. Three wrong tries switch remote approvals off until
-  they're switched on again at the machine.
-- **The same caps** as at the machine ($150 an order, $300 a day).
-- **What the phone can approve:** purchases, tool calls (acting off the
-  shop, MCP tools that send or change), sending a request to Claude, and
-  sandboxed commands. **Still refused from the site:** desktop and OS
-  changes (`os_run`, desktop plans), a card's PIN or CVC, file plans and
-  edits, and "your turn in the browser".
-
-### Who can do what (the threat)
-
-Someone with the site password can read the 🌐 chat, send messages, and
-see approval cards. Without the PIN they can't approve anything; at worst
-they deny, or burn the three tries (remote approvals go off: no money moves).
-
-- **The PIN never leaves the machine as itself.** tiny-axe keeps
-  `H = PBKDF2-SHA256(pin, salt, 600k)` in the keyring (`service tiny-axe key
-  remote-approval`). Each approval carries a fresh `nonce`; the page derives
-  `H` from the typed PIN (WebCrypto) and sends `HMAC-SHA256(H, "id|nonce|approve|total")`.
-  tiny-axe recomputes it and compares in constant time. A proof is good for
-  one approval, one decision and one total.
-- **Proofs only reach key holders.** The approval table is read and written
-  by tiny-axe with its **site key** (`ta-remote-approval`), not a session, so
-  the site login alone can't create approval cards or read answers back
-  (which would allow guessing the PIN offline). The page answers through
-  `ta-remote-approve` (owner session), which only writes; the broadcast and
-  the history leave the proof out.
-- **tiny-axe decides, in code.** The page's answer is a claim: tiny-axe acts
-  only on an approval it opened itself, still waiting, with a valid proof
-  and (for a purchase) the exact total it computed. Anything else is a no.
-  The gate then works as at the machine: read the page again, same shop,
-  total and card, one click.
-
-### How it flows
-
-1. An ask comes up in the 🌐 chat (purchase, tool, model, commands). If it's
-   one the phone may approve and approvals are ready (a PIN, switched on, not
-   locked), tiny-axe takes it out of the machine's popups and opens an
-   approval on the site (`ta-remote-approval open`: kind, what it is,
-   redacted; nonce, salt, iterations; expires in 9 minutes, inside the gate's
-   10). Otherwise it's refused as before, with why (no PIN yet: "set one with
-   /remote pin at the machine").
-2. The page shows a card: what it is, the checks, a PIN box (and the total to
-   type for a purchase), Approve and Deny.
-3. `ta-remote-approve` saves the answer once (only while waiting and not
-   expired); the table's trigger nudges tiny-axe on the channel. tiny-axe
-   also checks every 3 seconds while an approval waits (a missed broadcast
-   can't strand it), and reads the answer back with its key.
-4. tiny-axe verifies and answers the ask (yes once, or no), closes the
-   approval with its outcome (`approved`, `denied`, `wrong PIN`, `expired`,
-   `withdrawn`), and the reply says what happened.
-
-### Recovery
-
-- Every failure is a no: a lost connection, a missing or late answer, a
-  closed chat, a restarted tiny-axe (approvals live only in the running
-  TUI; the gate's own timeout denies too).
-- `/remote approvals off` stops it at once; `/remote off` stops everything.
-- The migration only adds a table, a trigger and two functions; undoing it
-  is dropping them. The page hides cards when there are none.
-
 ## Phases
 
 - **P0, experiments** (no purchases): `--permission-prompt-tool` with
@@ -252,17 +171,13 @@ they deny, or burn the three tries (remote approvals go off: no money moves).
 - **P2, purchases at the machine:** the held commit, summary, typed total,
   recheck, one permitted click, receipt; end to end on the fixture shop with
   real Haiku.
-- **P3, remote approvals:** `ta-remote-approve`, the approval card on the
-  Chat tab, the 🌐 chat waiting for it; purchases and other asks from the
-  phone.
 - **P4, the first real purchase:** with the user there, following § C's
   checklist. The user expects real orders to be $100 or more, so the caps
   must allow that first (below).
 
 ## Defaults (change any)
 
-- Acts off the purchase's shop need a yes (at the machine, or on the Chat tab
-  remotely).
+- Actions outside the shop require approval in the terminal.
 - Caps in code as now, set by the user (`mix tiny_axe.purchases limits
   --per-order N --daily N`). On 2026-10-12 they're $25 an order and $25 a
   day, which would refuse the $100+ orders the user expects: they need

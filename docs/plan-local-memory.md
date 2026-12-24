@@ -2,7 +2,7 @@
 
 Status: background review implemented, 12 October 2026. Full local indexing, terminal search, source viewing, bounded Gemma answers, and optional background Gemma search notes are built. An evaluation of additional local judging and automatic recall in ordinary conversations remain later milestones. Accounts for the graph removal in commit `e3e9deb`.
 
-Implemented commands include `/memory`, `search`, `ask`, `next`, `open N`, `status`, and `rebuild`. Search runs independently of Ollama. Memory opens a dedicated local-only conversation, persists that policy, bypasses global agents and deciders, and excludes the conversation from website sync. Historical command output that was never saved remains unrecoverable; new output is persisted in version 2 files.
+Implemented commands include `/memory`, `search`, `ask`, `next`, `open N`, `status`, and `rebuild`. Search runs independently of Ollama. Memory opens a dedicated local-only conversation, persists that policy and bypasses global agents and deciders. Historical command output that was never saved remains unrecoverable; new output is persisted in version 2 files.
 
 `/memory review on` enables persistent background review, initially off. `/memory review off` stops the active review request while retaining completed notes; `/memory review retry` clears failed attempts without turning a paused queue on. Status separates searchable entries from prepared passages, completed notes, failed passages, and entries still awaiting preparation. New entries are prepared incrementally; each entry is split into Unicode-safe passages of about 1,100 bytes covering its entire text. An unusually large single grapheme can exceed that size and will be rejected by the model context budget if necessary, rather than silently truncated.
 
@@ -32,7 +32,7 @@ The user has specified a simple memory bank, search across all chats, local Gemm
 
 For the first release, “all chats” means every readable chat stored in tiny-axe's local history, across sessions and project folders, plus new chats as they are saved. This does not automatically include conversations held only on a website or inside other applications. Those would need explicit import support later.
 
-The proposed default is local storage and local processing, without an account requirement or automatic website upload for this workflow. Whether to retain an explicitly enabled website archive elsewhere in the app remains a separate product choice. It cannot silently receive memory queries, retrieved excerpts, or answers.
+Memory queries, retrieved excerpts and answers stay on the local machine.
 
 This is retrieval and local inference. It does not train or fine-tune Gemma's weights. The database and search run on the CPU and disk; Gemma's reading and reasoning use the GPU through Ollama.
 
@@ -42,12 +42,10 @@ This is retrieval and local inference. It does not train or fine-tune Gemma's we
 | --- | --- | --- |
 | [History](../lib/tiny_axe/history.ex) | Atomic local JSON files, persistent chat IDs, saved transcript entries, reopening | Add a searchable index and reliable indexing notifications after successful saves. |
 | [History commands](../lib/tiny_axe/tui/chat_history.ex) | Lists and reopens previous chats | Show matching passages, page through results, and open the cited position. |
-| [Site](../lib/tiny_axe/site.ex) | Existing agent operations named `chat_search` and `chat_read` | These use the remote website; supply independent local operations for memory. |
 | [Ollama](../lib/tiny_axe/ollama.ex) | Local generation and structured response support | Give memory its own pinned local model configuration and bounded requests. |
 | [Local decider](../lib/tiny_axe/decider/local.ex) | Typed decisions using a local Ollama model | Evaluate reuse for relevance and evidence checks without inheriting the global backend. |
-| [Sync](../lib/tiny_axe/sync.ex) | Existing upload lifecycle | Prevent the local memory workflow from entering automatic upload paths. |
 
-Current history search scans JSON files and checks whether each space-separated fragment appears anywhere in a chat. It does not implement a proper phrase search or identify the matching message. The newly introduced site search travels over HTTP to the account's website, so it cannot serve as the offline search engine.
+Current history search scans JSON files and checks whether each space-separated fragment appears anywhere in a chat. It does not implement a proper phrase search or identify the matching message.
 
 Commit `e3e9deb` removed the graph, vault, and old review module. The earlier review cut long conversations to their first and last 3,000 characters, then generated a summary and tags with local Gemma and the configured, potentially remote decider. That approach could lose everything in the middle. The replacement should retain the useful idea of incremental local reading without reviving that coverage limit or the graph.
 
@@ -137,11 +135,11 @@ Meanwhile, the existing local decider offers the same general typed-question app
 
 ## Enforcing local operation
 
-Memory needs its own explicit inference dependency. Do not route it through the globally configured decider, agent escalation, or the website's `chat_search` and `chat_read` tools. Runtime configuration currently selects hosted Jev when a key exists; the memory path must remain local regardless of that setting.
+Memory needs its own explicit inference dependency. Do not route it through the globally configured decider or agent escalation. Runtime configuration currently selects hosted Jev when a key exists; the memory path must remain local regardless of that setting.
 
 Use a locally installed Gemma model through a verified loopback Ollama endpoint. Validate the configured model is served locally; a loopback URL pointing to a cloud-forwarding service does not meet the requirement. Disable external redirects and cloud fallback. If local inference is unavailable, keep ordinary search working and explain why an interpreted answer is unavailable.
 
-Keep queries, excerpts, answers, annotations, and their logs out of website sync, remote agents, and remote review. This needs attention to persistence too: saving a local answer into an otherwise automatically synced transcript would send it away later. Define and enforce a local-only conversation policy for memory sessions, including later reopening and model selection, rather than checking only the immediate API call. Export would be a separate explicit action. Existing historical uploads are not erased by changing future behavior.
+Keep queries, excerpts, answers, annotations and their logs out of remote agents and remote review. Preserve the local-only policy when saving and reopening memory conversations and choosing models.
 
 Keep the index, its temporary files, and generated annotations under the private state directory with owner-only permissions. Reuse saved redacted text and avoid recording full passages in diagnostic logs. Account setup, a graph connection, and internet access must not be required for memory search. Installing model weights and dependencies is a separate setup step; normal operation should succeed with external networking blocked.
 

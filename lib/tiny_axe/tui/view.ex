@@ -302,7 +302,7 @@ defmodule TinyAxe.TUI.View do
   defp status_widget(%{run: nil} = state) do
     %Paragraph{
       text:
-        " #{state.status}#{Chats.status_label(state)}  ·  drag copies · ctrl+v paste · #{ctx_label(state)}#{remote_label()}#{leash_label()}#{TinyAxe.TUI.RemoteChat.label(state)}  ·  pgup/pgdn scroll · ctrl+y code · ctrl+z undo · ctrl+k compact · ctrl+t sidebar · ctrl+c quit",
+        " #{state.status}#{Chats.status_label(state)}  ·  drag copies · ctrl+v paste · #{ctx_label(state)}#{remote_label()}#{leash_label()}  ·  pgup/pgdn scroll · ctrl+y code · ctrl+z undo · ctrl+k compact · ctrl+t sidebar · ctrl+c quit",
       style: %Style{fg: :dark_gray}
     }
   end
@@ -310,7 +310,7 @@ defmodule TinyAxe.TUI.View do
   defp status_widget(state) do
     %Throbber{
       label:
-        " #{state.status}#{Chats.status_label(state)}  ·  #{ctx_label(state)}#{remote_label()}#{leash_label()}#{TinyAxe.TUI.RemoteChat.label(state)}",
+        " #{state.status}#{Chats.status_label(state)}  ·  #{ctx_label(state)}#{remote_label()}#{leash_label()}",
       step: state.tick,
       throbber_style: %Style{fg: :cyan}
     }
@@ -354,7 +354,7 @@ defmodule TinyAxe.TUI.View do
   defp header_height(%{section: :search}), do: MainTabs.height() + SearchWorkspace.height()
 
   defp header_height(%{section: section})
-       when section in [:wallet, :tokens, :remote, :explained],
+       when section in [:wallet, :tokens, :explained],
        do: MainTabs.height()
 
   defp header_height(_state), do: MainTabs.height() + TabBar.height()

@@ -10,8 +10,7 @@ defmodule Mix.Tasks.TinyAxe.Install do
     * settings live in `~/.config/tiny-axe/env`; if that file doesn't exist and
       this repo has a `.env`, it's copied there (readable only by you)
 
-  The chats are on tiny-axe's website (`docs/plan-lobsterattack.md`). What
-  the know-how graph left behind (the old local viewer and the vault in
+  What the know-how graph left behind (the old local viewer and the vault in
   `~/.local/share/tiny-axe`, and `reviews.jsonl` in its state folder) is
   removed.
 

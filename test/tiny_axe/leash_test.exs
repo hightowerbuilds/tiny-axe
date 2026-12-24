@@ -168,7 +168,7 @@ defmodule TinyAxe.LeashTest do
       assert [{"/contact", %{"name" => "Sam"}}] = FixtureSite.submissions()
     end
 
-    test "a task not opened on the leash (the 🌐 chat) still asks", ctx do
+    test "a task not opened on the leash still asks", ctx do
       Leash.set(true)
       send_contact(ctx, open_task(ctx, leash: false))
       assert_received {:asked, %{class: :outward}}

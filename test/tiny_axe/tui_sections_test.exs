@@ -7,11 +7,11 @@ defmodule TinyAxe.TUISectionsTest do
   alias TinyAxe.TUI.{Chats, FeaturePanels, MainTabs, SearchWorkspace, TabBar}
 
   @size {120, 36}
-  @sections [:chat, :wallet, :search, :tokens, :remote]
+  @sections [:chat, :wallet, :search, :tokens, :explained]
   @moduletag :tmp_dir
 
   defp mounted do
-    {:ok, state} = TUI.mount(test_mode: @size, remote: self())
+    {:ok, state} = TUI.mount(test_mode: @size)
     %{state | sidebar: false}
   end
 
@@ -82,14 +82,17 @@ defmodule TinyAxe.TUISectionsTest do
     state = %{mounted() | transcript: [{:user, "Distinct conversation title"}]}
     first_row = state |> draw() |> String.split("\n") |> hd()
 
-    for label <- ["Chat", "Wallet", "Gemma Search", "Tokens", "Remote"] do
+    assert Enum.map(MainTabs.layout(state, elem(state.size, 0)), & &1.action) ==
+             Enum.map(@sections, &{:section, &1})
+
+    for label <- ["Chat", "Wallet", "Gemma Search", "Tokens", "Explained"] do
       assert first_row =~ label
     end
 
     assert state.section == :chat
     assert Enum.at(String.split(draw(state), "\n"), MainTabs.height()) =~ "Distinct"
 
-    for section <- [:wallet, :search, :tokens, :remote] do
+    for section <- [:wallet, :search, :tokens, :explained] do
       shown = open(state, section)
       assert shown.section == section
       refute draw(shown) =~ "Distinct conversation title"
@@ -133,12 +136,12 @@ defmodule TinyAxe.TUISectionsTest do
   end
 
   test "main tabs retain the selected destination and valid click regions on narrow screens" do
-    state = mounted() |> open(:remote)
+    state = mounted() |> open(:explained)
 
     for width <- [1, 2, 5, 10, 20, 40, 80, 120] do
       resized = event(state, %Event.Resize{width: width, height: 36})
       items = MainTabs.layout(resized, width)
-      assert [%{action: {:section, :remote}}] = Enum.filter(items, & &1.active?)
+      assert [%{action: {:section, :explained}}] = Enum.filter(items, & &1.active?)
 
       for item <- items do
         assert item.width > 0
@@ -160,7 +163,7 @@ defmodule TinyAxe.TUISectionsTest do
     original = state.chats.active
     original_input = state.input
 
-    for section <- [:wallet, :tokens, :remote] do
+    for section <- [:wallet, :tokens, :explained] do
       panel = open(state, section)
       panel = panel |> key("x") |> event(%Event.Paste{content: "unrelated text"})
       panel = panel |> key("right", ["alt"]) |> key("2", ["alt"]) |> key("o", ["ctrl"])
@@ -254,7 +257,6 @@ defmodule TinyAxe.TUISectionsTest do
     assert state.local_only
     assert state.compacting == nil
     assert search_action(state, {:mode, :words}).search_mode == :words
-    refute_received {:remote_out, _}
   end
 
   test "Wallet reads masked metadata and starts secure entry without altering the chat", %{
@@ -344,50 +346,10 @@ defmodule TinyAxe.TUISectionsTest do
     assert elem(result, 1).section == :chat
   end
 
-  test "Remote opens without enabling it and its explicit controls stay outside chat history" do
-    state = mounted() |> draft("ordinary draft")
-    transcript = state.transcript
-    state = open(state, :remote)
-    assert state.remote_link.phase == :off
-    refute_received {:remote_out, _}
-    assert draw(state) =~ "Opening this tab does not enable"
-
-    state = action(state, :enable)
-    assert_received {:remote_out, {:switch, true}}
-    assert state.remote_link.phase == :connecting
-    assert state.transcript == transcript
-    {:noreply, state} = TUI.handle_info({:remote, {:status, :online}}, state)
-    assert draw(state) =~ "Connection: online"
-
-    state = action(state, :enable)
-    assert_received {:remote_out, {:switch, true}}
-    assert state.remote_link.phase == :online
-
-    state = key(state, "d")
-    assert_received {:remote_out, {:switch, false}}
-    assert state.remote_link.phase == :off
-    assert state.transcript == transcript
-    assert input(state) == "ordinary draft"
-
-    state = action(state, :open_chat)
-    assert state.section == :remote
-    assert state.panels.remote.notice =~ "first message"
-
-    {state, id} =
-      Chats.open_aside(state, %{remote_chat: true, transcript: [{:user, "Remote question"}]})
-
-    state = key(state, "c")
-    assert state.section == :chat
-    assert state.chats.active == id
-    assert state.remote_chat
-    assert draw(state) =~ "Remote question"
-  end
-
   test "secret entry and pending workflows cannot be escaped by main-tab clicks or function keys" do
     state = mounted()
 
     for {field, value} <- [
-          account_flow: %{},
           card_flow: %{},
           recovery: %{},
           confirm_undo: %{},
@@ -416,25 +378,25 @@ defmodule TinyAxe.TUISectionsTest do
       description: "Opens an issue.",
       args: %{},
       class: :outward,
+      # Leave "a" unbound in the approval so we can test the Wallet shortcut.
+      session_ok: false,
       reply_to: self(),
       ref: ref
     }
 
     {:noreply, state} = TUI.handle_info({:pipeline, run, {:tool_approval, ask}}, state)
-    state = open(state, :remote)
-    assert state.section == :remote
-    state = state |> action(:enable) |> key("o")
+    state = open(state, :wallet)
+    assert state.section == :wallet
+    state = state |> action(:add_card) |> key("a")
     assert state.tool_ask.chat == owner
-    assert state.remote_link.phase == :off
-    refute_received {:remote_out, {:switch, _}}
+    assert state.card_flow == nil
     refute_received {:tool_answer, ^ref, _}
 
     state = key(state, "n")
     assert_received {:tool_answer, ^ref, :deny}
-    assert state.section == :remote
+    assert state.section == :wallet
     assert state.tool_ask == nil
-    state = action(state, :enable)
-    assert_received {:remote_out, {:switch, true}}
-    assert state.remote_link.phase == :connecting
+    state = action(state, :add_card)
+    assert state.card_flow != nil
   end
 end

@@ -48,7 +48,7 @@ defmodule TinyAxe.DesktopOsRunTest do
     %{config: config}
   end
 
-  defp task(opts \\ []) do
+  defp task do
     me = self()
     {:ok, task} = Gate.open_task(&send(me, {:event, &1}), servers: [], objective: "change things")
     on_exit(fn -> Gate.close_task(task.id) end)
@@ -170,8 +170,8 @@ defmodule TinyAxe.DesktopOsRunTest do
       end
     end
 
-    test "from the site, it says to ask on this computer" do
-      events = run(origin: :site)
+    test "external requests cannot run OS commands" do
+      events = run(origin: :external)
       assert Enum.any?(events, &match?({:done, "That needs a change outside" <> _}, &1))
       refute Enum.any?(events, &match?({:escalate, _}, &1))
     end

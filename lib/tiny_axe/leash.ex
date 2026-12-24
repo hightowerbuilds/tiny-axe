@@ -6,8 +6,8 @@ defmodule TinyAxe.Leash do
   checks all pass is placed without asking (`TinyAxe.Tools.Gate`). Off at
   each start; `/leash on|off` in the TUI.
 
-  It never covers shell commands, other servers' outward tools, a card
-  locked with a PIN, or the 🌐 remote chat: a gate task is leashed only when
+  It never covers shell commands, other servers' outward tools, or a card
+  locked with a PIN. A gate task is leashed only when
   it was opened with `leash: true` (the TUI's own chats) and the leash is on.
   """
 

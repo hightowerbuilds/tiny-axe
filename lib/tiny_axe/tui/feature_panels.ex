@@ -1,11 +1,11 @@
 defmodule TinyAxe.TUI.FeaturePanels do
-  @moduledoc "The Wallet, Tokens, Remote and Explained workspaces. Their notices never enter a chat."
+  @moduledoc "The Wallet, Tokens and Explained workspaces. Their notices never enter a chat."
 
   alias ExRatatui.{Event, Style}
   alias ExRatatui.Layout.Rect
   alias ExRatatui.Widgets.{Block, Paragraph}
-  alias TinyAxe.{Account, Cards, Purchases, Remote}
-  alias TinyAxe.TUI.{CardFlow, Chats, Control, MainTabs, RemoteChat, TokenDash}
+  alias TinyAxe.{Cards, Purchases}
+  alias TinyAxe.TUI.{CardFlow, Control, MainTabs, TokenDash}
 
   @card_fields ~w(label brand last4 purpose merchants per_purchase_max monthly_max cvc pin remember expires_at)a
 
@@ -13,7 +13,6 @@ defmodule TinyAxe.TUI.FeaturePanels do
     %{
       wallet: %{cards: [], settings: [], notice: nil, scroll: 0, horizontal: 0},
       tokens: %{dashboard: nil, notice: nil, scroll: 0, horizontal: 0},
-      remote: %{account: nil, notice: nil, scroll: 0, horizontal: 0},
       explained: %{notice: nil, scroll: 0, horizontal: 0}
     }
   end
@@ -31,12 +30,6 @@ defmodule TinyAxe.TUI.FeaturePanels do
   end
 
   def enter(state, :tokens), do: put_panel(state, :tokens, dashboard: TokenDash.open())
-
-  def enter(state, :remote) do
-    state
-    |> refresh_remote()
-    |> put_panel(:remote, account: account_metadata())
-  end
 
   def enter(state, _section), do: state
 
@@ -60,14 +53,6 @@ defmodule TinyAxe.TUI.FeaturePanels do
 
         :tokens ->
           [{:refresh, "Refresh"}]
-
-        :remote ->
-          [
-            {:enable, "Enable"},
-            {:disable, "Disable"},
-            {:open_chat, "Open chat"},
-            {:refresh, "Refresh"}
-          ]
 
         :explained ->
           []
@@ -144,9 +129,6 @@ defmodule TinyAxe.TUI.FeaturePanels do
     case {state.section, code} do
       {_, "r"} -> act(state, :refresh)
       {:wallet, "a"} -> act(state, :add_card)
-      {:remote, "o"} -> act(state, :enable)
-      {:remote, "d"} -> act(state, :disable)
-      {:remote, "c"} -> act(state, :open_chat)
       {_, "up"} -> {:noreply, scroll(state, -1)}
       {_, "down"} -> {:noreply, scroll(state, 1)}
       {_, "page_up"} -> {:noreply, scroll(state, -page(state))}
@@ -169,32 +151,6 @@ defmodule TinyAxe.TUI.FeaturePanels do
 
   defp act(%{section: :wallet} = state, :add_card) do
     {:noreply, %{state | card_flow: CardFlow.new()} |> notice(:wallet, nil)}
-  end
-
-  defp act(%{section: :remote} = state, action) when action in [:enable, :disable] do
-    case RemoteChat.set_enabled(state, action == :enable) do
-      {:ok, state} ->
-        message =
-          if action == :enable,
-            do: "Remote enabled. Waiting for the connection status.",
-            else: "Remote disabled. Any running chat continues until you cancel it in Chat."
-
-        {:noreply, notice(state, :remote, message)}
-
-      {:error, message, state} ->
-        {:noreply, notice(state, :remote, message)}
-    end
-  end
-
-  defp act(%{section: :remote} = state, :open_chat) do
-    case Enum.find(state.chats.order, &Chats.get(state, &1).remote_chat) do
-      nil ->
-        {:noreply,
-         notice(state, :remote, "A Remote conversation appears after the first message arrives.")}
-
-      id ->
-        {:open_chat, id, state}
-    end
   end
 
   defp put_panel(state, section, changes),
@@ -256,58 +212,6 @@ defmodule TinyAxe.TUI.FeaturePanels do
   defp body_lines(%{section: :tokens, panels: %{tokens: %{dashboard: dash}}}),
     do: TokenDash.lines(dash || %{summary: nil}, page: true)
 
-  defp body_lines(%{section: :remote} = state) do
-    link = state.remote_link
-    account = state.panels.remote.account
-
-    current =
-      if link.current, do: "answering message #{link.current.id}", else: "no message running"
-
-    [
-      styled("Remote access", :cyan, [:bold]),
-      styled("Connection: #{phase(link.phase)}"),
-      styled(
-        "Account: #{if account, do: account.username <> " (configured)", else: "not configured"}"
-      ),
-      styled("Web chat: #{Account.site_url()}/remote"),
-      styled("Queue: #{length(link.queue)} waiting · #{current}"),
-      styled("")
-    ] ++
-      if(link.error,
-        do: [styled("Connection issue: #{link.error}", :yellow), styled("")],
-        else: []
-      ) ++
-      [
-        styled("Enable connects this machine to the site's remote chat."),
-        styled("Messages and replies travel through the hosted service."),
-        styled("Opening this tab does not enable or connect Remote.", :dark_gray),
-        styled("Remote requests use their own conversation in Chat.", :dark_gray),
-        styled(
-          "Approvals from the Chat tab: #{TinyAxe.Remote.Approvals.describe(TinyAxe.Remote.Approvals.status())}",
-          :dark_gray
-        )
-      ]
-  end
-
-  defp refresh_remote(%{remote_link: %{to: to}} = state) when is_pid(to), do: state
-
-  defp refresh_remote(state) do
-    status = Remote.status(state.remote_link.to)
-    %{state | remote_link: Map.merge(state.remote_link, Map.take(status, [:phase, :error]))}
-  catch
-    :exit, _ -> notice(state, :remote, "The Remote service is unavailable. Press r to refresh.")
-  end
-
-  # Account display needs only configuration metadata, never a keyring read.
-  defp account_metadata do
-    with {:ok, raw} <- File.read(Account.path()),
-         {:ok, %{"username" => name}} when is_binary(name) <- JSON.decode(raw) do
-      %{username: name}
-    else
-      _ -> nil
-    end
-  end
-
   defp scroll(state, delta) do
     offset = state.panels[state.section].scroll
 
@@ -337,12 +241,7 @@ defmodule TinyAxe.TUI.FeaturePanels do
   defp bottom(state), do: max(length(lines(state)) - page(state), 0)
   defp title(:wallet), do: "Wallet"
   defp title(:tokens), do: "Tokens"
-  defp title(:remote), do: "Remote"
   defp title(:explained), do: "Explained"
-  defp phase(:off), do: "off"
-  defp phase(:online), do: "online"
-  defp phase(:waiting), do: "waiting to reconnect"
-  defp phase(_), do: "connecting"
   defp safe_last4(last4) when is_binary(last4), do: String.slice(last4, -4, 4)
   defp safe_last4(_), do: "????"
 

@@ -162,9 +162,6 @@ defmodule TinyAxe.TUITabsTest do
     {state, failed} = Chats.open_aside(state, %{transcript: [{:user, "Failed"}], status: "error"})
     {state, local} = Chats.open_aside(state, %{transcript: [{:user, "Memory"}], local_only: true})
 
-    {state, remote} =
-      Chats.open_aside(state, %{transcript: [{:user, "Remote"}], remote_chat: true})
-
     {state, idle} = Chats.open_aside(state, %{transcript: [{:user, "Idle"}]})
     rendered = cells(state)
 
@@ -194,9 +191,7 @@ defmodule TinyAxe.TUITabsTest do
 
     assert first_cell.(idle).fg == :gray
     assert tab(state, {:chat, local}).label =~ "🔒"
-    assert tab(state, {:chat, remote}).label =~ "🌐"
     assert Enum.any?(rendered, &(&1.row == MainTabs.height() and &1.symbol == "🔒"))
-    assert Enum.any?(rendered, &(&1.row == MainTabs.height() and &1.symbol == "🌐"))
 
     state = click(state, {:chat, working})
     assert tab(state, {:chat, working}).active?
@@ -370,7 +365,6 @@ defmodule TinyAxe.TUITabsTest do
     target = List.last(state.chats.order)
 
     for {field, value} <- [
-          account_flow: %{},
           card_flow: %{},
           recovery: %{},
           confirm_undo: %{},

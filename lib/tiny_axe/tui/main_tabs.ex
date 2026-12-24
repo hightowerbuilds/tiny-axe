@@ -12,7 +12,6 @@ defmodule TinyAxe.TUI.MainTabs do
     {:wallet, "Wallet", "Wallet"},
     {:search, "Gemma Search", "Search"},
     {:tokens, "Tokens", "Tokens"},
-    {:remote, "Remote", "Remote"},
     {:explained, "Explained", "Help"}
   ]
 

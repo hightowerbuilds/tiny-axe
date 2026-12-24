@@ -62,7 +62,7 @@ defmodule TinyAxe.TUIExplainedTest do
     refute draw(state) =~ "Slash commands"
 
     state = Enum.reduce(1..200, state, fn _, s -> key(s, "down") end)
-    assert draw(state) =~ "/remote pin"
+    assert draw(state) =~ "/route on|off"
 
     state = key(state, "x")
     assert ExRatatui.textarea_get_value(state.input) == ""

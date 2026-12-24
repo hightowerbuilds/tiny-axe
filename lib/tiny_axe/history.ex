@@ -1,8 +1,7 @@
 defmodule TinyAxe.History do
   @moduledoc """
   The history of every chat, kept on disk so it outlives tiny-axe: one file
-  per chat in `<state_dir>/history/`, as `docs/plan-history.md` describes (the
-  website gets them from `TinyAxe.Sync`, without `context`).
+  per chat in `<state_dir>/history/`, as `docs/plan-history.md` describes.
 
   The TUI hands over its chats whenever what they show changes (`save/1`,
   from `TinyAxe.TUI.Chats.persist/2`); a chat is written once it has a
@@ -65,8 +64,7 @@ defmodule TinyAxe.History do
   The kept chats, most recently updated first: `id`, `title`, `started`,
   `updated`, `folder`, `session` and `messages` (the user's and tiny-axe's).
   `query:` keeps those that have every one of its words somewhere in their
-  entries (case doesn't matter), as the website's search does; `limit:`
-  keeps the first that many.
+  entries, ignoring case. `limit:` sets the maximum number of results.
   """
   @spec list(keyword()) :: [map()]
   def list(opts \\ []) do
@@ -339,7 +337,7 @@ defmodule TinyAxe.History do
     }
   end
 
-  # Whole and atomic: the website never reads half a file.
+  # Whole and atomic: readers never see half a file.
   defp put(id, doc) do
     dir = dir()
     path = Path.join(dir, id <> ".json")
@@ -350,9 +348,7 @@ defmodule TinyAxe.History do
          :ok <- File.write(tmp, JSON.encode!(doc)),
          :ok <- File.chmod(tmp, 0o600),
          :ok <- File.rename(tmp, path) do
-      # And on to the user's page of the site (TinyAxe.Sync).
       TinyAxe.Memory.changed()
-      if doc["local_only"] != true, do: TinyAxe.Sync.soon()
       :ok
     end
   end

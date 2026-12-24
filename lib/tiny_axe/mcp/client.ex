@@ -51,7 +51,7 @@ defmodule TinyAxe.MCP.Client do
 
   ## Server
 
-  # Headers and env can hold keys (the site's, a server's token): never in a
+  # Headers and env can hold keys (such as a server's token): never in a
   # crash report or :sys.get_status.
   @impl true
   def format_status(status) do

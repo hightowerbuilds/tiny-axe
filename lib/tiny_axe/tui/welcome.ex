@@ -27,25 +27,16 @@ defmodule TinyAxe.TUI.Welcome do
   @frame_ms 70
   @frame_count Render.frame_count()
 
-  @doc "How big the picture is, in cells, with the name under it."
-  def width, do: @width
-  def height, do: @height
-
   @frames 0..(@frame_count - 1) |> Enum.map(&Render.frame/1) |> List.to_tuple()
 
   def new(opts), do: %{frame: 0, timer: nil, animate?: opts[:test_mode] == nil}
-
-  def account?(%{section: section}) when section != :chat, do: false
-  def account?(%{account_flow: %{step: :welcome}, size: {w, h}}), do: w >= 100 and h >= 26
-  def account?(_state), do: false
 
   # Keep startup notices above the welcome, and give the conversation all
   # the space as soon as there is a real turn or a running request.
   def visible?(state) do
     Map.get(state, :section, :chat) == :chat and
       state.history == [] and state.run == nil and state.streaming == nil and
-      state.running_cmd == nil and state.account_flow == nil and state.card_flow == nil and
-      state.pin_flow == nil and
+      state.running_cmd == nil and state.card_flow == nil and
       state.recovery == nil and state.pending_plan == nil and state.pending_commands == nil and
       state.pending_edits == [] and state.confirm_undo == nil and state.asking == nil and
       state.tool_ask == nil and state.purchase_ask == nil and
@@ -54,7 +45,7 @@ defmodule TinyAxe.TUI.Welcome do
   end
 
   def sync(%{welcome: welcome} = state) do
-    active? = visible?(state) or account?(state)
+    active? = visible?(state)
 
     cond do
       active? and welcome.animate? and welcome.timer == nil ->
@@ -73,7 +64,7 @@ defmodule TinyAxe.TUI.Welcome do
     %{state | welcome: %{welcome | frame: rem(welcome.frame + 1, @frame_count), timer: nil}}
   end
 
-  def logo(state) do
+  defp logo(state) do
     {r, g, b} = @green
     {r2, g2, b2} = @orange
 

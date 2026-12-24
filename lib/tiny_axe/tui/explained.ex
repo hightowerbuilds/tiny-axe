@@ -13,7 +13,7 @@ defmodule TinyAxe.TUI.Explained do
     {"Getting around",
      [
        {"Tabs",
-        "Chat, Wallet, Gemma Search, Tokens, Remote and Explained along the top. Click a tab to open it. Buttons light up on hover in terminals that report mouse movement. /help opens this one. Function keys are left to your desktop."},
+        "Chat, Wallet, Gemma Search, Tokens and Explained along the top. Click a tab to open it. Buttons light up on hover in terminals that report mouse movement. /help opens this one. Function keys are left to your desktop."},
        {"Chats",
         "Inside Chat, the second row holds your conversations. + or /new starts one, alt+←/→ or ctrl+o switches, alt+1…9 picks one, /chat close closes the one on screen. Work keeps going in chats you're not looking at."},
        {"Keys",
@@ -84,36 +84,22 @@ defmodule TinyAxe.TUI.Explained do
        {"Leash",
         "/leash on, for this session: browser actions run without asking, and orders whose checks all pass go through, with a receipt line. Commands and card PINs still ask. /leash off puts the questions back."}
      ]},
-    {"From your phone",
-     [
-       {"Remote chat",
-        "/remote on (or the Remote tab) lets you chat with this tiny-axe from the site's Chat tab while it's open. Those messages go to their own 🌐 chat here."},
-       {"Approvals",
-        "What the 🌐 chat needs a yes for (purchases, tool calls, sending to Claude, sandboxed commands) shows as a card on the Chat tab. You approve with your approval PIN, plus the exact total for a purchase."},
-       {"Approval PIN",
-        "/remote pin sets it here. The page sends only a one-time proof made from it, and tiny-axe checks it; the site never has the PIN. Three wrong tries switch approvals off. /remote approvals on|off."},
-       {"Never from the phone",
-        "Desktop and OS changes, a card's PIN or CVC, file plans and edits. A card nobody answers in 9 minutes is a no."}
-     ]},
-    {"Memory, history and the site",
+    {"Memory and history",
      [
        {"History",
         "Every chat is kept on disk, with card numbers and keys removed. /history lists them, /history N reopens one."},
        {"Gemma Search",
         "The Gemma Search tab (or /memory) searches everything you've said, on this machine only: words, exact text, or a question Gemma answers with quotes. /memory review on lets Gemma read your history in the background to find things better."},
-       {"The site",
-        "/account sets up your account on the website, /site opens your chat archive there. Syncing chats up is off unless you turn it on."},
        {"Tokens",
         "The Tokens tab (or /token) shows how much Haiku, Jev and Gemma have used: this session, today, 7 days, and Claude's usage windows."}
      ]},
     {"Slash commands",
      [
        {"Chats", "/new · /chats · /chat N · /chat close · /history · /history N"},
-       {"Look up", "/memory … · /token · /site · /account · tools · pwd · cd <folder>"},
+       {"Look up", "/memory … · /token · tools · pwd · cd <folder>"},
        {"Desktop", "/look · /look undo"},
        {"Buying",
         "/credit-card · /credit-card list · /credit-card forget NAME · /leash on|off · /chrome on|off"},
-       {"Remote", "/remote · /remote on|off · /remote pin · /remote approvals on|off"},
        {"Display", "/route on|off · /help"}
      ]}
   ]

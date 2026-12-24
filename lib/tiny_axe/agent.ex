@@ -316,7 +316,7 @@ defmodule TinyAxe.Agent do
     Never type passwords or card details: ask the user (browser_handoff). To buy \
     something, go through the shop to the final "Place order" (or "Pay") button and \
     click it: tiny-axe then shows the order to the user, who decides.
-    #{site_line(servers)}#{dispatch_line(opts[:dispatch])}#{shell_line(opts[:shell])}#{chrome_line(opts[:chrome])}#{os_line(opts[:os])}
+    #{dispatch_line(opts[:dispatch])}#{shell_line(opts[:shell])}#{chrome_line(opts[:chrome])}#{os_line(opts[:os])}
     Use as few calls as the task needs. When you're done, reply with a short \
     summary for the user: what you did, what you found, and anything left undone.\
     """ <> browser
@@ -332,28 +332,6 @@ defmodule TinyAxe.Agent do
   defp chrome_line(_), do: ""
   defp os_line(true), do: "\n" <> TinyAxe.Desktop.OsRun.instructions() <> "\n"
   defp os_line(_), do: ""
-
-  # Only when the site server is connected, so its tools exist.
-  defp site_line(servers) do
-    account =
-      case TinyAxe.Capabilities.account() do
-        "" -> ""
-        text -> "\n" <> text <> "\n"
-      end
-
-    site =
-      if TinyAxe.Site.name() in servers,
-        do:
-          "\nEvery chat with tiny-axe is on the user's page of its website. When they ask what " <>
-            "was said, decided or done before, find it with site__chat_search and read it with " <>
-            "site__chat_read. When they want to see their chats or go to the site, call " <>
-            "site_open: it opens their page in their own browser, already signed in. If it " <>
-            "can't, give them site__site_link's link. " <>
-            "You can't open a browser for them, so never say you did.\n",
-        else: ""
-
-    account <> site
-  end
 
   @doc false
   # The conversation so far and the request, for drivers that take one prompt.

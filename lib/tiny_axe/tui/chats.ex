@@ -11,7 +11,7 @@ defmodule TinyAxe.TUI.Chats do
   belong to a chat), including its unsent prompt and cursor. Everything else
   is shared: the screen size,
   the sidebar, questions to the user (`asking`, `tool_ask`, `purchase_ask`,
-  `waiting`), `/credit-card`, remote mode, the recovery and undo popups.
+  `waiting`), `/credit-card`, permission to use hosted models, the recovery and undo popups.
 
   A chat put aside keeps running. A message for it (its run's events, its
   run's exit, its file plan's results) is handled by swapping it in, handling
@@ -58,9 +58,7 @@ defmodule TinyAxe.TUI.Chats do
     scroll: :bottom,
     usage: nil,
     copy_back: 0,
-    selection: nil,
-    # The chat the site's /remote page talks to (TinyAxe.TUI.RemoteChat).
-    remote_chat: false
+    selection: nil
   }
 
   @fields Map.keys(@blank)
@@ -136,7 +134,7 @@ defmodule TinyAxe.TUI.Chats do
   defp owns?(_chat, _msg), do: false
 
   @doc "The chat whose question a key answers, when it's on screen and asked by another chat."
-  def asker(%{card_flow: nil, account_flow: nil, pin_flow: nil} = state, %Event.Key{
+  def asker(%{card_flow: nil} = state, %Event.Key{
         kind: kind,
         code: code,
         modifiers: mods
@@ -442,19 +440,10 @@ defmodule TinyAxe.TUI.Chats do
     end
   end
 
-  @doc "A chat's name: the start of its first prompt (🌐 for the site's /remote chat)."
+  @doc "A chat's name: the start of its first prompt."
   def title(state, id, max) do
-    %{transcript: transcript, remote_chat: remote?} = chat(state, id)
-    local? = chat(state, id).local_only
-
-    prefix =
-      cond do
-        local? -> "🔒 "
-        remote? -> "🌐 "
-        true -> ""
-      end
-
-    prefix <> name(transcript, if(prefix == "", do: max, else: max - 2))
+    %{transcript: transcript, local_only: local?} = chat(state, id)
+    if local?, do: "🔒 " <> name(transcript, max - 2), else: name(transcript, max)
   end
 
   defp name(transcript, max) do

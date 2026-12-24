@@ -5,19 +5,14 @@ wrapping them in a Jev-style decision layer: **route → generate → check → 
 
 ## Repository layout
 
-The application and its hosted website live in this repository:
-
 | Path | Contents |
 | --- | --- |
 | `lib/`, `config/`, `priv/` | Terminal application, browser tools, and desktop controls |
 | `test/`, `eval/` | Application tests and evaluations |
-| `web/` | Lobster Attack website, API, and Supabase functions and migrations |
 | `docs/` | Design plans and reviews |
 | `.worktrees/` | Ignored local feature checkouts; the unmerged SubQ work is in `.worktrees/subq` |
 
-Run Mix commands from the repository root. Run website commands from `web/`;
-see [website setup and deployment](web/README.md). The two applications keep
-their own dependencies and environment files.
+Run Mix commands from the repository root.
 
 Keep future feature checkouts here instead of creating sibling directories:
 
@@ -26,15 +21,6 @@ git worktree add .worktrees/my-feature -b my-feature
 # After merging and preserving any local-only files:
 git worktree remove .worktrees/my-feature
 ```
-
-On 2026-10-19, the 16 merged sibling checkouts were removed, SubQ was moved
-inside this directory, and Lobster Attack was imported into `web/` with its
-Git history. The website's pending changes were preserved and included in
-the [October 19 build](docs/build-logs/2026-10-19.md).
-The local recovery snapshot is in `.git/consolidation/2026-10-19/`: it holds
-the original website Git metadata, source snapshot, staged/unstaged patches,
-and a bundle of Tiny Axe's pre-consolidation refs. It contains local settings
-and is not part of the tracked source.
 
 ## Setup
 
@@ -72,13 +58,13 @@ tiny-axe needs Ollama. If it isn't running when tiny-axe starts, tiny-axe starts
 
 This builds a release (it carries its own Erlang runtime, so it doesn't need the repo or `mix`) into `~/.local/share/tiny-axe/release`, and a launcher into `~/.local/bin/tiny-axe`. Settings, such as `TYPESAFE_API_KEY=…`, live in `~/.config/tiny-axe/env`; the first install copies this repo's `.env` there. Logs and plan journals go to `~/.local/state/tiny-axe/`. Run the install again after pulling changes. In development, `mix tiny_axe` (which starts in your home folder) or `bin/tiny-axe-dev` (which starts where you run it) run straight from the repo.
 
-The top row contains **Chat**, **Wallet**, **Gemma Search**, **Tokens**, **Remote**, and **Explained**. Click a tab to open its workspace; tabs and toolbar buttons light up on hover in terminals that report mouse movement. Function keys are left to the desktop. The conversation tabs appear underneath only in Chat. Moving between workspaces preserves your selected conversation, unsent drafts, and background work.
+The top row contains **Chat**, **Wallet**, **Gemma Search**, **Tokens**, and **Explained**. Click a tab to open its workspace; tabs and toolbar buttons light up on hover in terminals that report mouse movement. Function keys are left to the desktop. The conversation tabs appear underneath only in Chat. Moving between workspaces preserves your selected conversation, unsent drafts, and background work.
 
 - **Chat:** conversations, code, tools, and approvals, with a second row of conversation tabs.
 - **Wallet:** masked saved cards, purchase limits and allowed shops, secure Add Card, and Refresh. Opening Wallet does not enable purchases.
 - **Gemma Search:** click Words/phrase, Literal, or Ask Gemma, then type a query and press Enter. The toolbar also offers archive Status, background Review on, Pause, and Next results. Search has its own local conversation and draft; no query is sent to a hosted model.
 - **Tokens:** the token dashboard as a full page, updated as calls finish. `r` refreshes; arrows and page keys scroll, and left/right pan wide rows.
-- **Remote:** connection status, configured account, message queue, Enable, Disable, and Open chat. Enable and Disable change the remembered connection setting; selecting the tab only reads status.
+- **Explained** lists features and keyboard shortcuts. You can also open it with `/help`.
 
 Chat keys: `enter` send · `alt+enter` newline · `esc` cancel · `pgup`/`pgdn` or the mouse wheel scroll (with an empty prompt also `↑`/`↓`, `home`/`end`) · `ctrl+y` copy the newest code block (again for older ones) · `ctrl+z` undo the last file plan · `ctrl+k` compact · `ctrl+t` sidebar · `ctrl+o` next chat · `alt+←`/`alt+→` previous/next chat · `alt+1`…`alt+9` select a conversation tab · `ctrl+l` clear this chat · `ctrl+c` quit. Proposed file edits appear as a diff: `y` accept · `n` skip · `esc` skip the rest · `↑`/`↓` scroll. Accepted edits are saved together as one plan, so `ctrl+z` undoes them.
 
@@ -92,7 +78,7 @@ work continues. `esc` clears the highlight and shows live output again;
 the terminal's usual paste shortcut also works. Copying follows rendered
 line breaks and preserves code indentation and complete Unicode characters.
 
-New chats open with a double-bit axe turning in 3D, drawn in ASCII: it's ray-cast at compile time, so the handle is round, the bits are ground thin, and the near side is lit (orange handle, steel head, green edges). You can type right away; the axe gives way to the conversation when you send a message. It also appears beside the initial account setup choices and hides when the terminal is too small to fit it.
+New chats open with a double-bit axe turning in 3D, drawn in ASCII: it's ray-cast at compile time, so the handle is round, the bits are ground thin, and the near side is lit (orange handle, steel head, green edges). You can type right away; the axe gives way to the conversation when you send a message. It hides when the terminal is too small to fit it.
 
 Ask it to move, copy, rename, organise or delete files anywhere in your home folder, or to write a document (e.g. "write notes.md in ~/Documents/notes summarising @~/Downloads/talk.txt"). It shows the whole plan, with previews of any files it will write, and does nothing until you press `y`. `ctrl+z` undoes the last plan (after confirming), even after a restart. Deleting means moving to the system Trash (`~/.local/share/Trash`, so your file manager can restore it too); nothing is deleted permanently or overwritten, and hidden folders are off limits. See [docs/plan-file-operations.md](docs/plan-file-operations.md).
 
@@ -105,9 +91,7 @@ Ask it to run commands ("install Vite with the React template in my tiny-app rep
 
 The status bar shows how full the model's context window is (`ctx 58%`). Once the conversation reaches half the window (`:compact_at`), the older turns are compacted into a summary (the newest two stay word for word), which appears in a sidebar on the right with a context meter; `ctrl+k` compacts on demand and `ctrl+t` shows or hides the sidebar. The transcript keeps everything, with a marker where the compaction happened.
 
-tiny-axe keeps track of where it is, like a shell: the title shows 📍 and the current folder. Type `cd <folder>` or `pwd` at the prompt to move or check (no model involved). When a request names another folder ("in my tiny-app repo…"), the decider picks it from real folders nearby, and after commands run, the location follows them (e.g. into `web/` after `cd web && npm install`). Every model is told where it is and what's there, relative paths mean "here", and commands run here.
-
-The website account and chat archive are optional. `/account` sets up or shows your account, and `/site` opens its chat archive. Automatic website sync is off by default (`config :tiny_axe, :sync, enabled: true` enables it for ordinary chats). Local memory conversations are always excluded from sync. The site's search tools are remote; use `/memory` for on-machine search. See [docs/plan-lobsterattack.md](docs/plan-lobsterattack.md).
+tiny-axe keeps track of where it is, like a shell: the title shows 📍 and the current folder. Type `cd <folder>` or `pwd` at the prompt to move or check (no model involved). When a request names another folder ("in my tiny-app repo…"), the decider picks it from real folders nearby, and after commands run, the location follows them (e.g. into `app/` after `cd app && npm install`). Every model is told where it is and what's there, relative paths mean "here", and commands run here.
 
 Every question uses the same layout: a coloured banner for how risky it is (green only reads, yellow changes something or leaves the machine, red spends money or can't be taken back), who's asking, what it is, the keys, and the questions waiting behind it. `d` shows everything a tool call would send. The decider's route line above each answer is hidden unless you turn it on with `/route on`.
 
@@ -119,13 +103,13 @@ Ask it to change the desktop and it does it, with the local model taking a fixed
 - **Packages and services** go through a root helper you install once (`mix tiny_axe.os_setup` prints the two `sudo` commands): "install ripgrep and htop", "uninstall vlc", "update the system", "restart the bluetooth service". It covers the official repos only and takes a snapper snapshot before any package change.
 - **Anything else** goes to the agent (Claude Haiku 5.5) with `os_run`, for things like keybindings, window rules, user services and config files. Each command runs outside the sandbox after you approve it. `~/.config` is snapshotted around it, and a Hyprland change that leaves errors is put back.
 
-Gemma never writes a command. It picks items from a typed list and gives values. Code checks each value against the computer's own lists and ranges. Jev reviews any change the request doesn't name outright, and when Gemma falls short, Haiku fills in the same list. Low-risk changes run at once. Bluetooth, wifi, default apps, screen recording, power actions, root actions and anything Jev doubts wait for your y/n. `/look` lists the settings, and `/look undo` puts the last change back, even after a restart or a crash (actions can't be undone). Requests from the site's Chat tab can't change anything. `mix tiny_axe.desktop_eval` scores the route on fixed tasks. See [docs/plan-os-control.md](docs/plan-os-control.md).
+Gemma never writes a command. It picks items from a typed list and gives values. Code checks each value against the computer's own lists and ranges. Jev reviews any change the request doesn't name outright, and when Gemma falls short, Haiku fills in the same list. Low-risk changes run at once. Bluetooth, wifi, default apps, screen recording, power actions, root actions and anything Jev doubts wait for your y/n. `/look` lists the settings, and `/look undo` puts the last change back, even after a restart or a crash (actions can't be undone). `mix tiny_axe.desktop_eval` scores the route on fixed tasks. See [docs/plan-os-control.md](docs/plan-os-control.md).
 
 Inside Chat, the second row shows conversations, with the active chat highlighted. Click a conversation tab to switch or the `+` button to start an ordinary chat; `/new` also starts one. Each chat keeps its own unsent draft and cursor while you switch, and any work continues in the background. Drafts are held only for this running session, not saved to the archive. Tabs that don't fit stay reachable through the bar's arrow controls or the Chat keyboard shortcuts; the active tab stays visible.
 
-Conversation markers show `●` working, `?` waiting for you, and `!` an error. `🔒` marks a local memory conversation and `🌐` a website remote chat. Search and Remote conversations remain browseable under Chat. The new-chat button opens an ordinary chat even when you are viewing local memory; `/memory` opens the Gemma Search workspace. Returning to Chat restores its previously selected conversation.
+Conversation markers show `●` working, `?` waiting for you, and `!` an error. `🔒` marks a local memory conversation. You can also open these conversations under Chat. The new-chat button opens an ordinary chat even when you are viewing local memory; `/memory` opens the Gemma Search workspace. Returning to Chat restores its previously selected conversation.
 
-Background chats' questions still pop up wherever you are ("asked by chat 1"). Switching tabs does not answer or transfer those questions. Account/card entry and chat-specific confirmation screens hold navigation until you finish or dismiss them. `/chats` lists the chats, `/chat N` switches, and `/chat close` closes the one on screen once it's idle. `esc` cancels only the chat on screen and `ctrl+c` quits them all. The context sidebar remains available with `ctrl+t`.
+Background chats' questions still pop up wherever you are ("asked by chat 1"). Switching tabs does not answer or transfer those questions. Card entry and chat-specific confirmation screens hold navigation until you finish or dismiss them. `/chats` lists the chats, `/chat N` switches, and `/chat close` closes the one on screen once it's idle. `esc` cancels only the chat on screen and `ctrl+c` quits them all. The context sidebar remains available with `ctrl+t`.
 
 Every chat is kept on disk in `~/.local/state/tiny-axe/history/`, including command output going forward. Saved text is redacted for card numbers and token-like strings. `/history` lists recent chats and `/history N` reopens one. [History format](docs/plan-history.md).
 
@@ -146,15 +130,6 @@ Background review reads bounded passages throughout each entry, including long m
 
 Run the repeatable synthetic GPU check with `mix run --no-start scripts/memory-review-eval.exs`. It uses only local Gemma and temporary fixture chats, leaving your archive untouched.
 
-Approving from your phone: in the 🌐 remote chat, what needs a yes shows up as a card on the site's Chat tab. Set an approval PIN at the machine first with `/remote pin`.
-- **What the phone can approve:** purchases (you also type the exact total), tool calls, sending a request to Claude, and sandboxed commands.
-- **What it can't:** desktop and OS changes, a card's PIN or CVC, file plans and edits.
-- **How the PIN is checked:** the page sends only a one-time proof made from the PIN, and tiny-axe checks it on this machine. The site never stores the PIN.
-- **Wrong PINs:** three wrong tries switch approvals off. `/remote approvals on|off` switches them back on or off.
-- **No answer:** a card nobody answers within 9 minutes counts as a no.
-
-See [docs/plan-chrome-purchases.md](docs/plan-chrome-purchases.md) (P3).
-
 **Your Chrome:** `/chrome claude on` (or `/chrome on`) enables the installed
 Claude in Chrome extension for Claude-driven tasks. `/chrome off` disables
 it; `/chrome status` checks the local CLI, extension and native connector
@@ -169,7 +144,7 @@ a supported bridge from Tiny Axe's `codex exec` driver has not been established.
 It is not enabled by a Chrome switch. Codex can still use Tiny Axe's
 existing browser/MCP tools through its gate.
 
-`/leash on` gives the browser agent a longer leash for the session. Browser actions run without asking, on any site and in your own Chrome too. An order whose checks all pass (what you asked for, the per-order and daily limits, the shop, the card's rules) is placed without asking, with a receipt line afterwards. Commands, a card's PIN and the 🌐 remote chat still ask, and `/leash off` puts the questions back. A purchase request that doesn't name a maximum price uses the per-order limit as its maximum. After an agent's turn, a reply that carries its task on (an address it asked for, "yes", "go on") goes back to the agent, not to a plain answer. See [docs/plan-leash.md](docs/plan-leash.md).
+`/leash on` gives the browser agent a longer leash for the session. Browser actions run without asking, on any site and in your own Chrome too. An order whose checks all pass (what you asked for, the per-order and daily limits, the shop, the card's rules) is placed without asking, with a receipt line afterwards. Commands and card PINs still ask, and `/leash off` puts the questions back. A purchase request that doesn't name a maximum price uses the per-order limit as its maximum. After an agent's turn, a reply that carries its task on (an address it asked for, "yes", "go on") goes back to the agent, not to a plain answer. See [docs/plan-leash.md](docs/plan-leash.md).
 
 tiny-axe remembers browser paths that didn't work, per site (dead ends). Each failed or unconfirmed action is kept by site, page, action and label for 30 days. Jev judges whether it's a real dead end or a one-off, and two failures make it a dead end. When the agent reaches a site, it's told that site's dead ends, and it can't repeat one that fails again in the same task. `mix tiny_axe.dead_ends` lists them and `mix tiny_axe.dead_ends forget HOST` (or `--all`) forgets them.
 

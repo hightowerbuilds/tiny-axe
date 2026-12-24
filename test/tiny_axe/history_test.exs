@@ -177,7 +177,7 @@ defmodule TinyAxe.HistoryTest do
 
       assert [%{id: ^c, title: "about lakes", messages: 2}, %{id: ^b}, %{id: ^a}] = History.list()
       assert [%{id: ^a}] = History.list(query: "ETNA")
-      # Every word, anywhere in the chat, as on the website.
+      # Every word, anywhere in the chat.
       assert [%{id: ^a}] = History.list(query: "erupts volcanoes")
       assert [] = History.list(query: "erupts rivers")
       assert [%{id: ^c}, %{id: ^b}] = History.list(limit: 2)

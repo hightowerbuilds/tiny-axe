@@ -31,8 +31,7 @@ defmodule TinyAxe.Desktop do
      recording, lock/log out/reboot/shut down) waits for the user's y/n, as
      does one the reviewer still doubts. `/look undo` puts the newest
      request's settings back (`Desktop.Undo`); actions can't be undone.
-     Requests from the site's Chat tab (`origin: :site`) can't change
-     anything: they get the plan and are told to ask on this computer.
+     Only local requests can change desktop settings.
 
   Events: `{:stage, text}`, `{:desktop_problems, [text]}`, `{:review, p}`,
   the escalation events, then `{:attempt, 1}` and `{:done, text}`.
@@ -115,20 +114,20 @@ defmodule TinyAxe.Desktop do
   end
 
   @doc """
-  Handles a desktop request. `opts[:remote]`: whether the escalation
-  ladder may leave this machine (`:ask`, `:allowed`, `:denied`);
-  `opts[:origin]`: `:site` for a request from the site's Chat tab.
+  Handles a desktop request. `opts[:remote]` controls whether escalation
+  may leave this machine (`:ask`, `:allowed`, `:denied`). Only a local or
+  unspecified `:origin` allows desktop changes.
   """
   @spec run([Ollama.message()], String.t(), (term() -> any()), keyword()) :: :ok
   def run(history, prompt, notify, opts \\ []) do
     remote = Keyword.get(opts, :remote, :denied)
     result = decide(history, prompt, notify, opts)
 
-    site? = Keyword.get(opts, :origin) == :site
+    external? = Keyword.get(opts, :origin) not in [nil, :local]
 
     case result do
-      {_, changes, reply} when site? and is_list(changes) ->
-        done(notify, from_site(changes, reply))
+      {_, changes, reply} when external? and is_list(changes) ->
+        done(notify, preview(changes, reply))
 
       {:ok, changes, reply} ->
         if Enum.any?(changes, &(&1.setting[:risk] == :ask)),
@@ -145,7 +144,7 @@ defmodule TinyAxe.Desktop do
         done(notify, reply)
 
       {:unsupported, reply} ->
-        hand_over(history, prompt, reply, site?, remote, notify)
+        hand_over(history, prompt, reply, external?, remote, notify)
 
       {:error, reason} ->
         notify.({:error, reason})
@@ -156,11 +155,10 @@ defmodule TinyAxe.Desktop do
 
   # Nothing in the list does it (a keybinding, a window rule, a service):
   # the agent (Claude Haiku 5.5) takes it, with os_run, which asks before
-  # every command and snapshots ~/.config (TinyAxe.Desktop.OsRun). Not from
-  # the site, whose approvals are refused anyway.
-  defp hand_over(history, prompt, reply, site?, remote, notify) do
+  # every command and snapshots ~/.config (TinyAxe.Desktop.OsRun). Only available locally.
+  defp hand_over(history, prompt, reply, external?, remote, notify) do
     cond do
-      site? ->
+      external? ->
         done(
           notify,
           "That needs a change outside tiny-axe's desktop settings, which can only be " <>
@@ -627,9 +625,8 @@ defmodule TinyAxe.Desktop do
     end
   end
 
-  defp from_site(changes, reply) do
-    "Desktop changes can only be made from tiny-axe on this computer, not from the " <>
-      "site. Asked here, I'd change:\n" <>
+  defp preview(changes, reply) do
+    "Desktop changes can only be made from tiny-axe on this computer. Proposed changes:\n" <>
       Enum.map_join(changes, "\n", &"- #{describe(&1)}") <>
       if(String.trim(reply) == "", do: "", else: "\n\n" <> reply)
   end

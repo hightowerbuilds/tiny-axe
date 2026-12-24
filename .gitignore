@@ -28,3 +28,6 @@ tiny_axe-*.tar
 
 # Keep feature checkouts inside this repository, outside tracked source.
 /.worktrees/
+
+# Local credentials and build artifacts left by the former website.
+/web/

@@ -36,8 +36,6 @@ defmodule TinyAxe.MixProject do
     [
       {:ex_ratatui, "~> 0.16"},
       {:req, "~> 0.5"},
-      # Supabase Realtime (TinyAxe.Remote): a websocket tiny-axe dials out on.
-      {:mint_web_socket, "~> 1.0"},
       {:floki, "~> 0.38"},
       # Rebuildable local chat search; SQLite is bundled with FTS5 enabled.
       {:exqlite, "~> 0.42"},

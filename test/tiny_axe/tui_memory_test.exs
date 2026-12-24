@@ -92,7 +92,7 @@ defmodule TinyAxe.TUIMemoryTest do
     end
   end
 
-  test "local marker survives history, session restore and switching; remote builtins and compaction stay disabled" do
+  test "local marker survives history, session restore and switching; app commands and compaction stay disabled" do
     {:ok, before} = TUI.mount(test_mode: {110, 32})
     local = MemoryChat.ensure_local(before)
     local = %{local | transcript: [{:user, "private memory question"}]}
@@ -101,8 +101,9 @@ defmodule TinyAxe.TUIMemoryTest do
     assert {:ok, %{local_only: true} = saved} = History.load(local.saved_as)
     state = Chats.reopen(before, saved)
     assert state.local_only
-    assert type(state, "/site").run == nil
-    assert type(state, "/remote on").remote_link.phase == :off
+    blocked = type(state, "/look")
+    assert blocked.run == nil
+    assert {:meta, "This is a local memory conversation." <> _} = List.last(blocked.transcript)
     assert key(state, "k", ["ctrl"]).run == nil
     assert key(state, "l", ["ctrl"]).local_only
 

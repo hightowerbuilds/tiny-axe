@@ -452,9 +452,9 @@ defmodule TinyAxe.DesktopTest do
       assert problem =~ "isn't one of the installed names; the closest are:"
     end
 
-    test "from the site's Chat tab nothing changes" do
+    test "external requests cannot change desktop settings" do
       plan([%{setting: "theme", value: "Gruvbox"}])
-      events = run("switch to gruvbox", origin: :site)
+      events = run("switch to gruvbox", origin: :external)
 
       assert done(events) =~ "only be made from tiny-axe on this computer"
       assert done(events) =~ "theme → Gruvbox"

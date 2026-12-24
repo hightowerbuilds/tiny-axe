@@ -71,7 +71,7 @@ defmodule TinyAxe.MCP do
   end
 
   @doc """
-  Every configured server (and tiny-axe's browser and site): whether it's running, its
+  Every configured server (and tiny-axe's browser): whether it's running, its
   tools by class, and why it isn't running, if it failed.
   """
   @spec status() :: [map()]
@@ -189,9 +189,8 @@ defmodule TinyAxe.MCP do
   @spec call(String.t(), String.t(), map(), timeout()) :: {:ok, map()} | {:error, term()}
   defdelegate call(server, tool, args, timeout \\ 120_000), to: Client
 
-  # tiny-axe's own servers run under these names: its browser (TinyAxe.Browser)
-  # and its website (TinyAxe.Site).
-  @reserved ["browser", "site"]
+  # tiny-axe's browser uses this name.
+  @reserved ["browser"]
 
   defp reserved?(name) when name in @reserved do
     Logger.warning(

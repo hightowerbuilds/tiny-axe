@@ -108,29 +108,6 @@ defmodule TinyAxe.Capabilities do
       "and `/look undo` puts the last change back (actions can't be undone)."
   end
 
-  @doc """
-  The user's tiny-axe account and website, for every model that talks with
-  them (the answer route and the agent), so "the site", "my page" or "my
-  username" mean something; "" while there's no account. From
-  `TinyAxe.Account`, so it's the real one.
-  """
-  @spec account() :: String.t()
-  def account do
-    case TinyAxe.Account.current() do
-      %{username: name, site: site} ->
-        "The user's tiny-axe account is #{name}, on tiny-axe's website #{site}: " <>
-          "\"the site\", \"the website\", \"my page\" or \"lobsterattack\" mean this. tiny-axe " <>
-          "sends every chat there, searchable, for the user (and anyone they let in) to see " <>
-          "after signing in. Their username (#{name}) isn't secret; " <>
-          "their password is, and only they ever type it. To show them the site, open it in their " <>
-          "own browser, already signed in (`/site`, or site_open for an agent; no password is " <>
-          "needed), or give them the link. Never type into the site's sign-in form."
-
-      nil ->
-        ""
-    end
-  end
-
   @doc "The router's question: does the request want a command run?"
   @spec command_question() :: String.t()
   def command_question do

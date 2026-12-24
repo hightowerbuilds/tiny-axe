@@ -26,7 +26,6 @@ The user wants a wider leash and fewer interruptions, with the existing protecti
 - The caps, the card's allowed shops and purpose, and the currency still apply.
 - Pages are re-read before the order click, and that click is checked again.
 - Everything is still journaled.
-- The 🌐 remote chat keeps refusing anything that would ask, even with the leash on. Leashing remote chat is a separate decision.
 
 ## Steps
 

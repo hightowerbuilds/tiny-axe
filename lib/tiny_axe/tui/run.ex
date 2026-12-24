@@ -32,11 +32,9 @@ defmodule TinyAxe.TUI.Run do
       start(state, fn notify ->
         TinyAxe.Pipeline.run(history, prompt, notify,
           remote: remote_mode(state),
-          # The 🌐 chat is never on the leash (TinyAxe.Leash).
-          leash: not state.remote_chat,
+          leash: true,
           # The last turn was an agent's: this one may carry its task on.
-          after_agent: state.agent_run,
-          origin: if(state[:remote_chat], do: :site)
+          after_agent: state.agent_run
         )
       end)
 

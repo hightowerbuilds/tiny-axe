@@ -124,8 +124,8 @@ defmodule TinyAxe.Pipeline do
   @doc """
   Handles one request. `opts`: `:remote` (`:ask`, `:allowed` or `:denied`,
   the default), whether a request that falls short may go to a model off this
-  machine (see `TinyAxe.Escalation`); `:origin`, `:site` for a request from
-  the site's Chat tab (it can't change the desktop).
+  machine (see `TinyAxe.Escalation`). For desktop requests an external
+  `:origin` restricts the response to a preview.
   """
   @spec run([Ollama.message()], String.t(), (term() -> any()), keyword()) :: :ok
   def run(history, prompt, notify, opts \\ []) do
@@ -183,9 +183,7 @@ defmodule TinyAxe.Pipeline do
   end
 
   # With MCP servers connected, the router also asks whether the request needs
-  # them; their names make the question concrete. The site runs whenever there's
-  # an account, so it's named for what it does: a bare "site" would pull in
-  # questions about websites in general. After an agent's turn it also asks
+  # them; their names make the question concrete. After an agent's turn it also asks
   # whether this message carries that task on (an address it asked for, "yes",
   # "go on"), so a checkout isn't lost to a plain answer halfway through.
   defp route_questions(after_agent) do
@@ -222,9 +220,6 @@ defmodule TinyAxe.Pipeline do
         })
     end
   end
-
-  defp describe_server("site"),
-    do: "site: searches the user's past chats with tiny-axe, and links to them"
 
   defp describe_server("chrome"),
     do:

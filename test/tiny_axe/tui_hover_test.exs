@@ -100,7 +100,7 @@ defmodule TinyAxe.TUIHoverTest do
       assert cell(cells(hovered), item.x, y).bg == @highlight
     end
 
-    for section <- [:wallet, :tokens, :remote] do
+    for section <- [:wallet, :tokens] do
       panel = %{state | section: section}
 
       for item <- FeaturePanels.toolbar(panel, 100) do
@@ -138,13 +138,13 @@ defmodule TinyAxe.TUIHoverTest do
   test "blocked controls do not light up and a new overlay clears an existing highlight" do
     state = mounted()
 
-    for field <- [:account_flow, :card_flow, :pin_flow, :pending_plan, :token_dash] do
+    for field <- [:card_flow, :pending_plan, :token_dash] do
       blocked = Map.put(state, field, %{})
       assert {:noreply, %{hover: nil}, render?: false} = move(blocked, 0, 0)
     end
 
     {:noreply, hovered, _} = move(state, 0, 0)
-    blocked = %{hovered | account_flow: %{}}
+    blocked = %{hovered | card_flow: %{}}
     assert {:noreply, %{hover: nil}, render?: true} = TUI.handle_info(:tick, blocked)
 
     search = %{state | section: :search, run: {make_ref(), self()}}

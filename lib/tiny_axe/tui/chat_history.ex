@@ -9,8 +9,7 @@ defmodule TinyAxe.TUI.ChatHistory do
       nothing's been asked there yet, else as a new chat (`/new`), with its
       transcript and context; or shows it, if it's open already
 
-  A reopened chat goes on in the same history. Every chat is on the website
-  too (your page of tiny-axe's website, under Chats; `/site`).
+  A reopened chat goes on in the same history.
   """
 
   alias TinyAxe.History
@@ -62,7 +61,7 @@ defmodule TinyAxe.TUI.ChatHistory do
         state =
           add_meta(
             state,
-            "#{which}, newest first · /history N reopens one · every chat: /site"
+            "#{which}, newest first · /history N reopens one"
           )
 
         state =

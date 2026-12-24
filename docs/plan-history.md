@@ -1,32 +1,15 @@
-# Plan: chat history
+# Local chat history
 
-**2026-10-12 update:** local memory now indexes the saved transcript with SQLite FTS5 and provides `/memory search` and `/memory ask`. New history files use version 2, preserve command output as `kind: "output"` with `command`, `output`, `status`, and combined searchable `text`, and carry a persistent `local_only` flag. Version 1 remains readable. Local-only conversations retain their policy when reopened and never enter website sync. Accounts are optional and automatic sync is disabled by default. See [the local memory plan](plan-local-memory.md). The website/graph sections below describe the earlier design.
-
-
-Status (2026-10-11): being built on branch `chat-history` (subsequently merged; its feature checkout was removed on 2026-10-19).
-
-## What the user asked for
-
-(Since 2026-10-11 the website is tiny-axe's hosted home, which gets the chats
-from `TinyAxe.Sync`; see `plan-lobsterattack.md`. The local `tiny-axe graph`
-below is gone.)
-
-tiny-axe keeps a history of its sessions, and the website (`tiny-axe graph`)
-gets a route showing the entire history of the user's chats.
-
-The user's choices (2026-10-11):
+Tiny Axe stores chats on disk. Gemma Search builds a SQLite FTS5 index from those files. See [the local memory plan](plan-local-memory.md).
 
 - **In the TUI: browse and reopen.** `/history` lists past chats; reopening one
   brings it back as a chat with its context, and talking continues in it.
 - **Messages and activity.** What's kept is what the chat showed: the user's
   messages, tiny-axe's replies, and the activity lines between them (tools
   used, commands run, approvals).
-- **Redacted, same key.** Saved with card numbers and token-like strings
-  (keys, tokens) removed (`TinyAxe.Tools.Redact.secrets/1`), read by the
-  website straight from tiny-axe's state folder (never copied into the
-  vault), behind the same 127.0.0.1 address and key as the graph.
+- **Redaction.** Tiny Axe removes card numbers and token-like strings with `TinyAxe.Tools.Redact.secrets/1` before saving.
 
-## Where it's kept (the contract between tiny-axe and the website)
+## Storage format
 
 `<state_dir>/history/`, where `state_dir` is `TinyAxe.Ops.Journal.state_dir/0`
 (by default `${XDG_STATE_HOME:-~/.local/state}/tiny-axe`). One file per chat,
@@ -40,7 +23,8 @@ same form.
 
 ```json
 {
-  "version": 1,
+  "version": 2,
+  "local_only": false,
   "id": "20261011-153012-a1b2",
   "session": "20261011-152900-77ff",
   "started": "2026-10-11T15:30:12Z",
@@ -62,25 +46,10 @@ same form.
   characters.
 - `folder`: where tiny-axe was when the chat started, as `~/…`.
 - `entries`: what the chat showed, in order. `kind` is `user`, `assistant`
-  (Markdown) or `meta` (an activity line, plain text).
+  (Markdown), `meta` (activity) or `output` (command, output, status and searchable text).
 - `context`: what reopening the chat gives the model (the conversation sent
-  to it, and the compacted summary of older turns, if any). The website never
-  shows it.
-
-Every text in the file is redacted before it's written.
-
-## The website
-
-- `tiny-axe graph` reads `--history FOLDER` (default
-  `${XDG_STATE_HOME:-~/.local/state}/tiny-axe/history`), in both modes.
-- `GET /api/chats` lists every chat, grouped by session, newest first;
-  `?q=words` keeps the chats whose entries have them, each with a snippet.
-- `GET /api/chat?id=…` is one chat, its entries in order, user and assistant
-  text rendered from Markdown to HTML on the server (escaped; no raw HTML).
-- The event stream says when chats change: event `history`,
-  `{"changed": [ids]}`, so the pages update live.
-- Routes `/chats` (every session and chat, searchable) and `/chats/<id>` (one
-  chat), linked as "Chats" beside Graph and Overview.
+  to it, and the compacted summary of older turns, if any).
+- `local_only` keeps memory conversations local when reopened. Version 1 files are still readable.
 
 ## The TUI
 

@@ -77,7 +77,7 @@ defmodule TinyAxe.Tools.Gate do
   require Logger
 
   alias TinyAxe.{Browser, Chrome, Leash, MCP, Ops, Purchases, Tools}
-  alias TinyAxe.Agent.{Dispatch, ShellTool, SiteTool}
+  alias TinyAxe.Agent.{Dispatch, ShellTool}
   alias TinyAxe.Desktop.OsRun
   alias TinyAxe.Browser.{Choices, DeadEnds, Decisions, Examples, Outcomes, SiteGuides}
   alias TinyAxe.Tools.{Policy, Redact}
@@ -307,9 +307,6 @@ defmodule TinyAxe.Tools.Gate do
     listed = if shells?(task), do: listed ++ [ShellTool.definition()], else: listed
 
     listed = if os_runs?(task), do: listed ++ [OsRun.definition()], else: listed
-
-    listed =
-      if SiteTool.offered?(task.servers), do: listed ++ [SiteTool.definition()], else: listed
 
     if chrome?(task), do: listed ++ [Chrome.permission_definition()], else: listed
   end
@@ -638,15 +635,6 @@ defmodule TinyAxe.Tools.Gate do
           policy: %{"gate" => true, "os" => true}
         }
 
-      own == SiteTool.name() and SiteTool.offered?(task.servers) ->
-        %{
-          name: own,
-          server: nil,
-          tool: own,
-          definition: SiteTool.definition(),
-          policy: %{"gate" => true, "site" => true}
-        }
-
       own == SiteGuides.name() and (Enum.any?(tools, &browser?/1) or chrome?(task)) ->
         %{
           name: own,
@@ -670,7 +658,6 @@ defmodule TinyAxe.Tools.Gate do
   defp dispatch?(tool), do: tool.policy["dispatch"] == true
   defp shell?(tool), do: tool.policy["shell"] == true
   defp os?(tool), do: tool.policy["os"] == true
-  defp site?(tool), do: tool.policy["site"] == true
 
   # Browser actions are assessed by what they'd do on the page (the gate
   # looks first, with browser_inspect); other tools are classed by their
@@ -690,9 +677,6 @@ defmodule TinyAxe.Tools.Gate do
         end
 
       # A window on this computer, on the user's own page: runs without asking.
-      site?(tool) ->
-        {:local, "opens the user's page of tiny-axe's website in their browser", task}
-
       # A few desktop reads run at once; anything else asks, every time.
       os?(tool) ->
         case OsRun.check(args) do
@@ -1570,9 +1554,6 @@ defmodule TinyAxe.Tools.Gate do
 
   defp decide(_task, _tool, _args, {:refused, reason}, _allowed),
     do: {:refused, refusal(reason || "tiny-axe doesn't allow this tool")}
-
-  defp decide(_task, %{policy: %{"site" => true}}, args, _class, _allowed),
-    do: {:ran, SiteTool.run(args)}
 
   defp decide(_task, %{policy: %{"site_guide" => true}}, args, _class, _allowed),
     do: {:ran, SiteGuides.run(args)}

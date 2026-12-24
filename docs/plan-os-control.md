@@ -160,8 +160,7 @@ arguments itself:
 
 - Approval every time for anything that isn't `:low_risk`. Never "for the
   session".
-- Requests from the site's Chat tab (remote) can't run OS changes. The
-  security pass for remote approvals hasn't happened.
+- Only local requests can change OS settings.
 - Never touch tiny-axe's own processes (`Shell.Processes.guard/2`).
 - Unsandboxed output can contain secrets, and Haiku's tool results leave
   the machine. The gate's redaction applies to `os_run` results like any
@@ -261,8 +260,7 @@ path even narrower for Gemma.
   - Otherwise it sets the value from before again, and actions are run
     again.
   - `/look undo`, and `/look` lists the current values.
-- **Routing:** the router question is `appearance`. An `origin: :site`
-  request (the Chat tab) only describes the changes.
+- **Routing** uses the desktop question. External requests can only preview changes.
   `Capabilities.appearance/0` tells the answer route.
 - **Live dry run** (real Gemma and Jev, nothing applied), about 15 prompts:
   - These passed on Gemma alone: font bigger or smaller, theme plus bar
@@ -381,7 +379,7 @@ the request names outright.
   - The instructions cover Omarchy's bind form,
     `o.bind("SUPER + ALT + N", "Obsidian", { launch = "obsidian" })`, and
     checking `hyprctl binds` first.
-  - Requests from the site don't hand over.
+  - External requests cannot hand over to the agent.
   - With `os_run` off, Gemma's reply stands.
 - **Live checks:**
   - Gemma flagged all four out-of-list requests (keybinding, window

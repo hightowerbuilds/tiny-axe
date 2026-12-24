@@ -29,9 +29,6 @@ defmodule TinyAxe.TUI do
   `/look` lists the desktop's settings as they are now, and `/look undo`
   puts back the newest desktop change (`TinyAxe.Desktop`).
 
-  `/remote on|off` lets the site's /remote page reach this tiny-axe: its
-  messages are answered in a 🌐 chat of their own (`TUI.RemoteChat`).
-
   Questions (a tool call, a command, a purchase, a bigger model) share one
   layout (`TUI.Overlays`): how risky, who asks, what, `d` for the details,
   and every question waiting behind it. `/route on|off` shows or hides the
@@ -39,7 +36,7 @@ defmodule TinyAxe.TUI do
 
   History (`TUI.ChatHistory`, `TinyAxe.History`): every chat is kept on disk;
   `/history` lists the recent ones, `/history N` reopens one, `/history words`
-  finds them. Your page of tiny-axe's website shows all of them under Chats.
+  finds them.
   """
 
   use ExRatatui.App
@@ -53,7 +50,6 @@ defmodule TinyAxe.TUI do
     ChatHistory,
     MemoryChat,
     Chats,
-    RemoteChat,
     CommandWorkflow,
     CompactionWorkflow,
     FileWorkflow,
@@ -168,23 +164,11 @@ defmodule TinyAxe.TUI do
        waiting: [],
        # /credit-card in progress (TinyAxe.TUI.CardFlow): nothing secret in it.
        card_flow: nil,
-       # /remote pin (TinyAxe.TUI.PinFlow): how many characters, never what they are.
-       pin_flow: nil,
-       # Making or signing in to the account (TinyAxe.TUI.AccountFlow): on
-       # screen from the start while one is required and there's none. Its
-       # running job's ref, so a stale answer is dropped.
-       account_flow: first_account_flow(opts),
-       account_job: nil,
        # /token's popup (TinyAxe.TUI.TokenDash), while it's open.
        token_dash: nil,
        # Whether each request's route line (the decider's scores) is shown: /route.
        route_line:
          Keyword.get_lazy(opts, :route_line, fn -> TinyAxe.TUI.Prefs.get("route_line") end),
-       # The site's /remote page (TinyAxe.TUI.RemoteChat): its connection, the
-       # message being answered in the 🌐 chat and those queued.
-       remote_link: RemoteChat.new(opts),
-       # Whether the chat on screen is the 🌐 one (a chat's own field, TUI.Chats).
-       remote_chat: false,
        # Whether this request is an agent run: its answer goes after its tool lines.
        agent_run: false,
        status: "ready",
@@ -220,8 +204,7 @@ defmodule TinyAxe.TUI do
        clipboard: Keyword.get(opts, :clipboard, &TinyAxe.Clipboard.copy/1),
        clipboard_read: Keyword.get(opts, :clipboard_read, &TinyAxe.Clipboard.paste/0)
      }
-     |> Welcome.sync()
-     |> then(&if(session?, do: RemoteChat.subscribe(&1), else: &1))}
+     |> Welcome.sync()}
   end
 
   @impl true
@@ -286,7 +269,6 @@ defmodule TinyAxe.TUI do
       end
 
     result
-    |> RemoteChat.sync()
     |> next_question()
     |> Chats.relabeled()
     |> saved(before)
@@ -365,9 +347,7 @@ defmodule TinyAxe.TUI do
   defp tab_navigation_blocked?(state) do
     Enum.any?(
       [
-        :account_flow,
         :card_flow,
-        :pin_flow,
         :recovery,
         :confirm_undo,
         :pending_commands,
@@ -382,7 +362,6 @@ defmodule TinyAxe.TUI do
   def handle_info(msg, state) do
     state
     |> Chats.within(Chats.owner(state, msg), &on_info(msg, &1))
-    |> RemoteChat.sync()
     |> next_question()
     |> Chats.relabeled()
     |> saved(state)
@@ -462,17 +441,8 @@ defmodule TinyAxe.TUI do
 
   defp on_event(%Event.Key{code: "c", modifiers: ["ctrl"]}, state) do
     if state.card_flow, do: TinyAxe.Cards.discard_entry()
-    if state.account_flow, do: TinyAxe.Account.discard_entry()
-    if state.pin_flow, do: TinyAxe.Remote.Approvals.discard_entry()
     {:stop, state |> Chats.cancel_all() |> Run.cancel()}
   end
-
-  # The account: every key goes to the flow (and the password to TinyAxe.Account).
-  defp on_event(%Event.Key{code: code}, %{account_flow: flow} = state) when flow != nil,
-    do: {:noreply, account_step(state, TinyAxe.TUI.AccountFlow.key(flow, code))}
-
-  defp on_event(%Event.Paste{content: content}, %{account_flow: flow} = state) when flow != nil,
-    do: {:noreply, %{state | account_flow: TinyAxe.TUI.AccountFlow.paste(flow, content)}}
 
   # /credit-card: every key goes to the flow (and its secrets to the vault).
   defp on_event(%Event.Key{code: code}, %{card_flow: flow} = state) when flow != nil do
@@ -487,14 +457,6 @@ defmodule TinyAxe.TUI do
         {:noreply, card_notice(%{state | card_flow: nil, status: "ready"}, message)}
     end
   end
-
-  # The approval PIN: every key goes to the flow (and the PIN to Approvals);
-  # a paste is ignored, so it's typed.
-  defp on_event(%Event.Key{code: code}, %{pin_flow: flow} = state) when flow != nil,
-    do: {:noreply, TinyAxe.TUI.PinFlow.key(state, code)}
-
-  defp on_event(%Event.Paste{}, %{pin_flow: flow} = state) when flow != nil,
-    do: {:noreply, state}
 
   defp on_event(%Event.Paste{content: content}, %{card_flow: flow} = state) when flow != nil,
     do: {:noreply, %{state | card_flow: TinyAxe.TUI.CardFlow.paste(flow, content)}}
@@ -628,14 +590,11 @@ defmodule TinyAxe.TUI do
     do: {:noreply, %{state | size: {w, h}}}
 
   defp on_event(event, %{section: section} = state)
-       when section in [:wallet, :tokens, :remote, :explained] do
+       when section in [:wallet, :tokens, :explained] do
     if tab_navigation_blocked?(state) do
       {:noreply, state}
     else
-      case FeaturePanels.event(event, state) do
-        {:open_chat, id, state} -> {:noreply, Workspace.open_chat(state, id)}
-        result -> result
-      end
+      FeaturePanels.event(event, state)
     end
   end
 
@@ -840,14 +799,14 @@ defmodule TinyAxe.TUI do
         ExRatatui.textarea_set_value(state.input, "")
         {:noreply, MemoryChat.ask(state, prompt)}
 
-      # cd, pwd, tools, /site, /remote, /chrome, /leash, /account, /token,
+      # cd, pwd, tools, /chrome, /leash, /token,
       # /route, /look and /credit-card are handled here, like shell built-ins:
       # no model involved.
-      prompt in ["pwd", "tools", "/account", "/token", "/site", "/route", "/look", "/look undo"] or
+      prompt in ["pwd", "tools", "/token", "/route", "/look", "/look undo"] or
         prompt in ["/help", "/explained"] or
         prompt in ["/route on", "/route off"] or
         prompt =~ ~r/\Acd(\s|\z)/ or
-        prompt =~ ~r/\A\/(remote|chrome|leash)(\s|\z)/ or
+        prompt =~ ~r/\A\/(chrome|leash)(\s|\z)/ or
           String.starts_with?(prompt, "/credit-card") ->
         ExRatatui.textarea_set_value(state.input, "")
         {:noreply, builtin(state, prompt)}
@@ -879,30 +838,6 @@ defmodule TinyAxe.TUI do
   defp builtin(state, "pwd"),
     do: add_meta(state, "📍 #{TinyAxe.Ops.show(TinyAxe.Location.current())}")
 
-  # The chats on the site (TinyAxe.Site): the link, shown and copied; and the
-  # page opened in the user's browser, signed in, when there's a desktop to
-  # open it on. Asking the site can take a moment, so it runs aside.
-  defp builtin(state, "/site") do
-    tui = self()
-    copy = state.clipboard
-
-    Task.Supervisor.start_child(TinyAxe.TaskSupervisor, fn ->
-      send(tui, {:site, site(copy)})
-    end)
-
-    %{state | status: "asking the site…"}
-  end
-
-  defp builtin(state, "/account") do
-    case TinyAxe.Account.current() do
-      %{username: name, site: site} ->
-        add_meta(state, "Your account is #{name} on #{site}.")
-
-      nil ->
-        %{state | account_flow: TinyAxe.TUI.AccountFlow.new(), status: "setting up your account…"}
-    end
-  end
-
   # The leash (TinyAxe.Leash): browser actions, and orders whose checks all
   # pass, go through without asking, for this session.
   defp builtin(state, "/leash" <> rest) do
@@ -914,7 +849,7 @@ defmodule TinyAxe.TUI do
           state,
           "🔓 leash on for this session: browser actions run without asking, and an order " <>
             "whose checks all pass (what you asked for, the limits, the shop, the card) is " <>
-            "placed without asking. Commands, a card's PIN and the 🌐 chat still ask. /leash off"
+            "placed without asking. Commands and a card's PIN still ask. /leash off"
         )
 
       "off" ->
@@ -928,8 +863,6 @@ defmodule TinyAxe.TUI do
         )
     end
   end
-
-  defp builtin(state, "/remote" <> rest), do: RemoteChat.command(state, String.trim(rest))
 
   # The user's own Chrome for the agent (TinyAxe.Chrome).
   defp builtin(state, "/chrome" <> rest) do
@@ -1093,12 +1026,6 @@ defmodule TinyAxe.TUI do
     end
   end
 
-  defp site(copy) do
-    with {:ok, url} <- TinyAxe.Site.open() do
-      {:opened, url, copy.(url) == :ok, TinyAxe.Site.open_in_browser()}
-    end
-  end
-
   ## Pipeline events
 
   defp on_info({:pipeline, id, {:memory_result, result}}, %{run: {id, _pid}} = state),
@@ -1110,42 +1037,6 @@ defmodule TinyAxe.TUI do
 
   defp on_info({:pipeline, _stale_id, _event}, state), do: {:noreply, state, render?: false}
 
-  defp on_info({:account_flow, ref, answer}, %{account_job: ref, account_flow: flow} = state)
-       when flow != nil,
-       do:
-         {:noreply,
-          account_step(%{state | account_job: nil}, TinyAxe.TUI.AccountFlow.result(flow, answer))}
-
-  defp on_info({:account_flow, _stale, _answer}, state), do: {:noreply, state, render?: false}
-
-  # The URL gets a line of its own, as code so Markdown leaves it as it is, for
-  # the terminal to make clickable (the transcript can't hold OSC 8 links).
-  defp on_info({:site, {:opened, url, copied?, browser}}, state) do
-    copied = if copied?, do: "; the link is copied", else: ""
-
-    shown =
-      case browser do
-        {:ok, _} ->
-          who = with %{username: name} <- TinyAxe.Account.current(), do: " as #{name}"
-
-          "💬 opened your chats on tiny-axe's website in your browser, signed in#{who || ""}#{copied}:"
-
-        {:error, why} ->
-          "💬 your chats, on your page of tiny-axe's website (sign in to see them; " <>
-            "couldn't open your browser: #{why})#{copied}:"
-      end
-
-    state =
-      state
-      |> add_meta(shown)
-      |> add_meta("`#{url}`")
-
-    {:noreply, %{state | status: "ready"}}
-  end
-
-  defp on_info({:site, {:error, message}}, state),
-    do: {:noreply, %{add_meta(state, "✗ site: #{message}") | status: "ready"}}
-
   defp on_info({:look, text}, state),
     do: {:noreply, %{add_meta(state, text) | status: "ready"}}
 
@@ -1156,9 +1047,6 @@ defmodule TinyAxe.TUI do
     do: {:noreply, FeaturePanels.refresh_tokens(state, ref)}
 
   defp on_info({:token_dash, _closed}, state), do: {:noreply, state, render?: false}
-
-  # The site's /remote page (TinyAxe.Remote).
-  defp on_info({:remote, event}, state), do: {:noreply, RemoteChat.event(state, event)}
 
   defp on_info(:tick, %{run: nil} = state), do: {:noreply, state, render?: false}
 
@@ -1625,57 +1513,5 @@ defmodule TinyAxe.TUI do
 
   defp crash_summary(reason) do
     reason |> Exception.format_exit() |> String.split("\n") |> hd() |> String.slice(0, 120)
-  end
-
-  ## The account (TinyAxe.TUI.AccountFlow)
-
-  defp first_account_flow(opts) do
-    cond do
-      Keyword.has_key?(opts, :account_flow) ->
-        opts[:account_flow]
-
-      opts[:test_mode] != nil ->
-        nil
-
-      TinyAxe.Account.required?() and TinyAxe.Account.current() == nil ->
-        TinyAxe.TUI.AccountFlow.new()
-
-      true ->
-        nil
-    end
-  end
-
-  defp account_step(state, {:cont, flow}), do: %{state | account_flow: flow}
-
-  # A job (the model's suggestions, the site) runs in a task; its answer comes
-  # back as {:account_flow, ref, answer}.
-  defp account_step(state, {:run, flow, job}) do
-    tui = self()
-    ref = make_ref()
-
-    Task.Supervisor.start_child(TinyAxe.TaskSupervisor, fn ->
-      answer =
-        try do
-          TinyAxe.TUI.AccountFlow.perform(job)
-        rescue
-          e -> {:error, Exception.message(e)}
-        end
-
-      send(tui, {:account_flow, ref, answer})
-    end)
-
-    %{state | account_flow: flow, account_job: ref, status: flow.busy || "working…"}
-  end
-
-  # A new account: connect to the site and send it everything so far.
-  defp account_step(state, {:done, message}) do
-    Task.start(fn -> if TinyAxe.Site.available?(), do: TinyAxe.Site.start() end)
-    TinyAxe.Sync.soon()
-    %{state | account_flow: nil, account_job: nil, status: "ready"} |> add_meta(message)
-  end
-
-  defp account_step(state, {:cancel, message}) do
-    TinyAxe.Account.discard_entry()
-    %{state | account_flow: nil, account_job: nil, status: "ready"} |> add_meta(message)
   end
 end
