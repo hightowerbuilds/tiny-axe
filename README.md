@@ -1,138 +1,149 @@
-# Tiny Axe for Rex
+# Tiny Axe
 
-Talk to Claude from a phone-sized terminal. Tap **REC**, dictate into the
-iPhone keyboard, review the draft, then tap **SEND**. Swipe vertically to
-read earlier messages.
+<img src="assets/icon.png" width="104" alt="Tiny Axe with an orange blade and green handle on brushed silver" />
 
-Tiny Axe runs on the computer hosting your [Rex session](https://www.superlogical.com/rex/docs/what-is-rex).
-Rex on your iPhone handles the keyboard and touch input.
+Tiny Axe is an Expo SDK 58 and React Native iPhone app. Dictate a draft,
+review it, then send it to Claude Code on your Mac. The app starts in
+Demo with simulated replies until you pair a Mac. An unpaired app can run
+without Claude, Rex or a bridge.
 
-## Install on your Mac
+## Preview from an iPhone
 
-Run this in Terminal on the Mac that hosts your Rex sessions.
-
-```sh
-curl -fsSL https://raw.githubusercontent.com/hightowerbuilds/tiny-axe/main/install.sh | sh
-~/.local/bin/tiny-axe --demo
-```
-
-The [installer](install.sh) needs Python 3.9 or newer. If you need Python,
-use [Homebrew](https://formulae.brew.sh/formula/python@3.14) with
-`brew install python3` or the [macOS installer](https://www.python.org/downloads/macos/).
-There are no pip dependencies. The demo works without Claude Code.
-
-Re-run the install command to update. It replaces the Tiny Axe launcher at
-`~/.local/bin/tiny-axe` and leaves your shell settings and existing chat
-files alone. To launch by name, add the following line to `~/.zshrc` if
-needed and open a new terminal.
+Install Node 22.18+ and run these commands in the checkout on your Mac.
 
 ```sh
-export PATH="$HOME/.local/bin:$PATH"
+npm ci
+npx expo login
+npm start
 ```
 
-To uninstall, remove `~/.local/bin/tiny-axe`. The installer also works on
-Linux. From a checkout, run `./install.sh` to use your local copy.
+Install [Expo Go](https://apps.apple.com/us/app/expo-go/id982107779) on the iPhone.
+Use the [same Expo account](https://docs.expo.dev/troubleshooting/expo-go-sign-in-required/)
+on both devices. On the same Wi-Fi, scan the Expo QR code with the iPhone camera.
 
-## Try it without sending anything to Claude
-
-Open the Mac's session in Rex on your iPhone and run
+**Working remotely in Rex** — Run the following on your Mac instead of
+`npm start` to create a temporary Expo preview tunnel.
 
 ```sh
-~/.local/bin/tiny-axe --demo
+npm start -- --tunnel
 ```
 
-1. Tap **REC**. A tap that reaches Tiny Axe shows its coordinates just
-   above the buttons. Rex can open the composer if the iPhone allows
-   remote actions. Otherwise swipe up on Rex's key bar to open it manually.
-2. Tap the keyboard microphone and speak. Stop dictation and review the
-   text. Rex's own Send button puts the text in the Tiny Axe draft.
-   You can also type or paste into the draft.
-3. Tap the green **SEND** in Tiny Axe. The demo answers locally. Send a
-   second message, then swipe up and down. Watch for `Drag` or `Wheel`.
-   Dragging across a button cancels the press.
-4. Press Ctrl+C to leave. A draft is discarded when you exit.
+Open the HTTPS link ending in `/_expo/loading?platform=ios` in Safari. If the
+CLI prints `/_expo/loading`, append `?platform=ios`. Choose **Expo Go**.
+Leave the process running. Ctrl+C stops it. Treat the tunnel URL as public
+and keep secrets out of the app and development server. The tunnel serves
+the app only. It does not forward the Claude bridge.
 
-If a tap just opens the keyboard, try **Open Keyboard Manually** in
-Rex's Keyboard settings. If the demo never reports taps or swipes, the
-client may be handling them itself. You can put F1 and F2 on the Rex
-key bar and enable **Haptic Feedback** there. Those keys work even
-when touch events do not reach a terminal program.
+## Controls
 
-## Chat with Claude
+| Action | How to use it |
+| --- | --- |
+| Talk | Tap the orange mic, allow microphone access and speak. Tap Stop to review the draft. Tap Talk again to add more. |
+| Undo | Remove the last take. Tap the × beside the draft to clear all takes. |
+| Send | Tap Send after reviewing the draft. An empty message cannot be sent. |
+| Joystick | Drag the orange knob left to select Undo or right to select Send. Release and tap the center to confirm. Return to center before releasing to cancel. |
+| Scroll | Flick the knob vertically or swipe through the conversation. |
+| Feedback | Tap Demo or Mac to change haptics for this session. |
+| New chat | Tap the pencil after a reply and confirm. The unsent draft stays on screen. |
 
-Install [Claude Code](https://code.claude.com/docs/en/setup) on the same Mac.
-Run `claude` once to sign in, then exit Claude Code and start Tiny Axe.
+Tiny Axe has no keyboard or editable text fields. Pairing reads the clipboard
+only when you tap **Paste code instead**.
+
+Expo Go uses [Expo Audio](https://docs.expo.dev/versions/v58.0.0/sdk/audio/) to
+record up to 30 seconds per take. A local [Whisper](https://github.com/openai/whisper)
+recognizer turns the recording into English text after you stop. The first
+take loads about 37 MB of model and runtime files from the preview server.
+Your phone processes the audio and removes the temporary recording after
+reading it. The Mac bridge only receives text you choose to send.
+
+`npm start` and `npm run web` prepare the preview files automatically.
+If you launch Metro directly, run `npm run prepare:voice` first. This downloads
+the [quantized Tiny English model](https://huggingface.co/ggerganov/whisper.cpp)
+and verifies its checksum. Keep the preview server running while using Expo Go.
+
+The iPhone can suppress [haptics](https://docs.expo.dev/versions/latest/sdk/haptics/)
+during dictation, camera use or Low Power Mode. The physical device is the
+place to verify the feel of the joystick.
+
+## Pair with Claude Code
+
+On the Mac, install and sign in to [Claude Code](https://code.claude.com/docs/en/setup).
+Keep a second Mac terminal open for the bridge.
 
 ```sh
 claude auth status
-~/.local/bin/tiny-axe
+npm run bridge
 ```
 
-Only Tiny Axe's **SEND**, F2 or Ctrl+S submits the draft to Claude. Return
-inserts a line break. Each launch starts a new conversation. Follow-ups
-resume the session ID Claude returned. Claude Code can save its own
-session history on the host. Tiny Axe keeps the draft in memory and runs
-Claude in safe mode with tools disabled. Failed sends keep your draft.
-Check before retrying if a request timed out.
+1. Put the iPhone and the Mac on the same private Wi-Fi. Allow local network
+   access for the app when iOS asks.
+2. Tap **Demo → Scan pairing code** and scan the bridge QR. To do everything
+   on one phone, copy the entire line starting with `tinyaxe:1:` from Rex and
+   choose **Paste code instead**. Keep this code private.
+3. The header changes to **Mac** after a successful connection. Tap it to test
+   connectivity, pair again or disconnect. Changing connections clears the
+   current conversation and preserves the draft.
 
-| Action | Terminal input |
-| --- | --- |
-| Open dictation composer | REC, Ctrl+R or F1 |
-| Open keyboard | Tap draft |
-| Submit draft | SEND, Ctrl+S or F2 |
-| Read conversation | Vertical drag, wheel, up/down arrows or Page Up/Down |
-| Edit or clear draft | Backspace or Ctrl+U |
-| Exit | Ctrl+C |
+For remote chat you need a private route between the phone app and the Mac.
+A remote terminal session alone does not provide that route. For example, with
+a device-wide VPN on both devices, set `TINY_AXE_HOST` to the Mac's VPN IPv4
+address before starting the bridge. The bridge supports LAN addresses and
+[the shared IPv4 range used by Tailscale](https://tailscale.com/kb/1015/100.x-addresses)
+when explicitly selected. It binds one address on port 8787. Override the
+port with `TINY_AXE_PORT`. Keep this listener off the public internet.
 
-## Select your phone
+The QR contains a fresh secret for this bridge process. Anyone with the code
+and network access can use your Claude account through the bridge. Ctrl+C
+stops it. A restart generates a new code and requires pairing again. iOS
+stores the pairing in Keychain through Expo SecureStore. Disconnect to remove
+it from the phone. Request and reply bodies travel in TweetNaCl secret boxes
+over local HTTP. Addresses, timing and message lengths remain visible.
 
-REC uses [Rex's composer action](https://www.superlogical.com/rex/docs/reference/ios-actions).
-For automatic opening, check **Settings → General → Remote Control** on
-the iPhone. Only allow it for a host you trust. To target the correct app
-when several clients are attached, use [Rex's client list](https://www.superlogical.com/rex/docs/reference/cli)
-and replace `PHONE_ID` with your phone's ID or label.
+Live mode sends the reviewed text to the Mac. The bridge runs Claude Code
+with tools and customizations disabled, in a temporary directory. It accepts
+follow-ups only for conversations it created. Claude Code can store its own
+history. Tiny Axe keeps chat and draft in memory. Failed sends retain the
+draft. Check the Mac before retrying a timeout.
+
+## Install the standalone iPhone app
+
+The native build includes the custom icon and [speech recognition](https://github.com/jamsch/expo-speech-recognition).
+Apple speech recognition may process audio remotely depending on iPhone
+configuration. Tiny Axe does not send recordings to the Mac. Only reviewed
+text goes to Claude when you send.
+
+For local development with a connected device, Xcode, CocoaPods and signing
+configured, run `npm run ios`. The bundle identifier is
+`com.hightowerbuilds.tinyaxe`. For a remotely installable build, use the
+[Expo internal distribution](https://docs.expo.dev/build/internal-distribution/)
+profile in `eas.json` with your Apple Developer membership. This checkout is
+linked to the [Tiny Axe Expo project](https://expo.dev/accounts/lukehightower/projects/tiny-axe).
+Run `npx eas-cli@latest device:create` only when adding an unregistered phone.
 
 ```sh
-rex client ls
-REX_CLIENT=PHONE_ID ~/.local/bin/tiny-axe --demo
+npx eas-cli@latest credentials:configure-build --platform ios --profile preview
+npx eas-cli@latest build --platform ios --profile preview --non-interactive
 ```
 
-Check the [Rex iOS settings](https://www.superlogical.com/rex/docs/reference/ios-settings)
-and [Apple's Dictation instructions](https://support.apple.com/guide/iphone/dictate-text-iph2c0651d2/ios)
-if the microphone is missing. The default REC action opens a text composer.
-iOS decides when to start listening. Tiny Axe receives text and has no
-access to the phone's raw microphone audio.
+Follow the Apple signing prompts in the terminal. Include your iPhone in
+the provisioning profile. Open the completed build from the
+[Expo builds page](https://expo.dev/accounts/lukehightower/projects/tiny-axe/builds)
+in Safari on that iPhone and tap **Install**. This profile bundles the JavaScript and runs
+without a Metro server. Live conversations still need the Mac bridge.
 
-## Experiment with a vibrating REC button
-
-Rex documents haptics for its own key bar. Its iOS action list does not
-document an action to fire a vibration from an arbitrary terminal button.
-An optional [Apple Shortcut](https://support.apple.com/guide/shortcuts/apd624386f42/ios)
-can provide the vibration and start dictation. This route still needs
-verification on an iPhone, including whether Rex will open a Shortcuts URL.
-
-Create a shortcut named **Tiny Axe Rec** with these actions in order.
-
-1. **Vibrate Device**
-2. **Dictate Text**
-3. **Copy to Clipboard** using the dictated text
-4. **Open App** and choose **Rex**
-
-Run the shortcut once on the phone to handle any permission prompts.
-Then in the target pane run
+## Verify changes
 
 ```sh
-REX_CLIENT=PHONE_ID ~/.local/bin/tiny-axe --demo --shortcut "Tiny Axe Rec"
+npm run typecheck
+npm test
+npm run test:ui
+npm run bundle:ios
 ```
 
-Tap REC and speak. When Rex returns, paste the clipboard into the draft,
-review it and tap SEND. This replaces your clipboard contents. If Rex
-declines the URL, you can run the shortcut directly on the phone. Remove
-`--demo` to use Claude.
-
-## Development
-
-`./tiny-axe --demo` runs the checkout directly. `python3 -m unittest -v`
-tests installation and upgrades in temporary home directories, then runs
-the installed app in a 36-column pseudo-terminal with simulated touches,
-a fake Rex executable and a simulated Claude conversation.
+The Node tests use local loopback and mock replies. The touchscreen tests use
+Chrome locally and Playwright Chromium in CI with a simulated microphone.
+To include a real transcription test, set `TINY_AXE_TEST_WAV` to the absolute
+path of [the whisper.cpp JFK speech sample](https://github.com/ggml-org/whisper.cpp/blob/master/samples/jfk.wav)
+before running `npm run test:ui`. Pairing, microphone access and haptics
+require an iPhone for end-to-end testing. The iOS export checks the JavaScript and assets.
+It does not create a signed IPA.

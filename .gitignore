@@ -1,16 +1,24 @@
+node_modules/
+.expo/
+dist/
+web-build/
+ios/
+android/
+coverage/
+test-results/
+playwright-report/
+*.log
+*.tsbuildinfo
+.env
+.env.*
+.DS_Store
+/.worktrees/
 __pycache__/
 *.py[cod]
-.env
-/.worktrees/
+*.mobileprovision
+*.p8
+*.p12
+*.key
+*.pem
 
-# Local files from earlier builds
-/_build/
-/deps/
-/tmp/
-/log/
-/cover/
-/doc/
-/web/
-erl_crash.dump
-*.ez
-tiny_axe-*.tar
+/public/voice/runtime/

@@ -1,0 +1,53 @@
+import nacl from 'tweetnacl';
+
+export const MAX_PROMPT = 12000;
+export const SKEW_MS = 90_000;
+export type Pair = { address: string; key: string };
+export type Request = { kind: 'ping' } | { kind: 'chat'; text: string; thread?: string };
+export type Reply = { kind: 'ready'; host: string } | { kind: 'answer'; text: string; thread: string } | { kind: 'error'; message: string };
+
+export function localAddress(host: string) {
+  const octets = host.split('.');
+  if (octets.length !== 4 || !octets.every(p => /^(0|[1-9]\d{0,2})$/.test(p) && Number(p) < 256)) return false;
+  const [a, b] = octets.map(Number);
+  return a === 10 || (a === 192 && b === 168) || (a === 172 && b! >= 16 && b! <= 31)
+    || (a === 100 && b! >= 64 && b! <= 127) || host === '127.0.0.1';
+}
+
+// Only accept private IPv4 hosts. Never use an arbitrary scanned URL as a fetch target.
+export function decodePair(code: string): Pair {
+  const m = /^tinyaxe:1:([\d.]+):(\d{1,5}):([a-f0-9]{64})$/.exec(code.trim());
+  if (!m || !localAddress(m[1]!) || !Number(m[2]) || Number(m[2]) > 65535) {
+    throw new Error('Use the pairing code shown by Tiny Axe on your Mac.');
+  }
+  return { address: m[1] + ':' + Number(m[2]), key: m[3]! };
+}
+
+export function hex(bytes: Uint8Array) {
+  return Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
+}
+
+function bytes(value: string) {
+  if (!value || value.length % 2 || /[^0-9a-f]/.test(value)) throw new Error('Invalid packet.');
+  const data = new Uint8Array(value.length / 2);
+  for (let i = 0; i < data.length; i++) data[i] = parseInt(value.slice(i * 2, i * 2 + 2), 16);
+  return data;
+}
+
+export type Packet =
+  | { type: 'request'; time: number; body: Request }
+  | { type: 'reply'; requestId: string; body: Reply };
+
+// Each direction uses a fresh 24-byte random nonce. Replies include the request nonce.
+export function seal(packet: Packet, key: string, nonce: Uint8Array) {
+  const data = new TextEncoder().encode(JSON.stringify(packet));
+  return hex(nonce) + hex(nacl.secretbox(data, nonce, bytes(key)));
+}
+
+export function open(wire: string, key: string) {
+  const nonce = wire.slice(0, 48);
+  const data = nacl.secretbox.open(bytes(wire.slice(48)), bytes(nonce), bytes(key));
+  if (!data) throw new Error('Pairing expired. Scan the code on your Mac again.');
+  const packet: Packet = JSON.parse(new TextDecoder().decode(data));
+  return { nonce, packet };
+}
