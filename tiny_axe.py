@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """A phone-sized Claude chat for Rex. Runs on the terminal host."""
 
+from __future__ import annotations
+
 import argparse
 import asyncio
 import codecs
@@ -307,7 +309,9 @@ async def perform(chat, action):
                       "The line above REC and SEND shows the last touch event "
                       "that reached the terminal.")
         else:
-            args = ["claude", "-p", "--safe-mode", "--tools", "", "--strict-mcp-config",
+            # Rex can start a shell before ~/.local/bin is on its PATH.
+            claude = shutil.which("claude") or os.path.expanduser("~/.local/bin/claude")
+            args = [claude, "-p", "--safe-mode", "--tools", "", "--strict-mcp-config",
                     "--disable-slash-commands", "--output-format", "json"]
             if chat.session:
                 args.extend(["--resume", chat.session])
@@ -328,7 +332,7 @@ async def perform(chat, action):
         chat.new_reply = True
         chat.draft, chat.scroll = "", 0
     except FileNotFoundError:
-        chat.notice = "CLI missing on host"
+        chat.notice = "Install Claude Code" if action == "send" else "Rex CLI missing"
     except asyncio.TimeoutError:
         chat.notice = "Timed out. Draft kept."
     except OSError:

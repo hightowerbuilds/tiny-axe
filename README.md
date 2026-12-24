@@ -5,15 +5,40 @@ iPhone keyboard, review the draft, then tap **SEND**. Swipe vertically to
 read earlier messages.
 
 Tiny Axe runs on the computer hosting your [Rex session](https://www.superlogical.com/rex/docs/what-is-rex).
-Rex on your iPhone handles the keyboard and touch input. You need Python
-3.11 or newer on a Linux or macOS host. There are no pip dependencies.
+Rex on your iPhone handles the keyboard and touch input.
+
+## Install on your Mac
+
+Run this in Terminal on the Mac that hosts your Rex sessions.
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/hightowerbuilds/tiny-axe/main/install.sh | sh
+~/.local/bin/tiny-axe --demo
+```
+
+The [installer](install.sh) needs Python 3.9 or newer. If you need Python,
+use [Homebrew](https://formulae.brew.sh/formula/python@3.14) with
+`brew install python3` or the [macOS installer](https://www.python.org/downloads/macos/).
+There are no pip dependencies. The demo works without Claude Code.
+
+Re-run the install command to update. It replaces the Tiny Axe launcher at
+`~/.local/bin/tiny-axe` and leaves your shell settings and existing chat
+files alone. To launch by name, add the following line to `~/.zshrc` if
+needed and open a new terminal.
+
+```sh
+export PATH="$HOME/.local/bin:$PATH"
+```
+
+To uninstall, remove `~/.local/bin/tiny-axe`. The installer also works on
+Linux. From a checkout, run `./install.sh` to use your local copy.
 
 ## Try it without sending anything to Claude
 
-In a Rex pane on the host, open this directory and run
+Open the Mac's session in Rex on your iPhone and run
 
 ```sh
-./tiny-axe --demo
+~/.local/bin/tiny-axe --demo
 ```
 
 1. Tap **REC**. A tap that reaches Tiny Axe shows its coordinates just
@@ -35,13 +60,12 @@ when touch events do not reach a terminal program.
 
 ## Chat with Claude
 
-Install and sign in to [Claude Code](https://code.claude.com/docs/en/cli-reference)
-on the host. Use the launcher in this directory, since a previously installed
-`tiny-axe` command may still open the older app.
+Install [Claude Code](https://code.claude.com/docs/en/setup) on the same Mac.
+Run `claude` once to sign in, then exit Claude Code and start Tiny Axe.
 
 ```sh
 claude auth status
-./tiny-axe
+~/.local/bin/tiny-axe
 ```
 
 Only Tiny Axe's **SEND**, F2 or Ctrl+S submits the draft to Claude. Return
@@ -70,7 +94,7 @@ and replace `PHONE_ID` with your phone's ID or label.
 
 ```sh
 rex client ls
-REX_CLIENT=PHONE_ID ./tiny-axe --demo
+REX_CLIENT=PHONE_ID ~/.local/bin/tiny-axe --demo
 ```
 
 Check the [Rex iOS settings](https://www.superlogical.com/rex/docs/reference/ios-settings)
@@ -98,7 +122,7 @@ Run the shortcut once on the phone to handle any permission prompts.
 Then in the target pane run
 
 ```sh
-REX_CLIENT=PHONE_ID ./tiny-axe --demo --shortcut "Tiny Axe Rec"
+REX_CLIENT=PHONE_ID ~/.local/bin/tiny-axe --demo --shortcut "Tiny Axe Rec"
 ```
 
 Tap REC and speak. When Rex returns, paste the clipboard into the draft,
@@ -108,6 +132,7 @@ declines the URL, you can run the shortcut directly on the phone. Remove
 
 ## Development
 
-`python3 -m unittest -v` runs the offline tests. They include an interactive
-pseudo-terminal at 36 columns, simulated touches, a fake Rex executable
-and a simulated Claude conversation.
+`./tiny-axe --demo` runs the checkout directly. `python3 -m unittest -v`
+tests installation and upgrades in temporary home directories, then runs
+the installed app in a 36-column pseudo-terminal with simulated touches,
+a fake Rex executable and a simulated Claude conversation.

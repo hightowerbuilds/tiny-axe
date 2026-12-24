@@ -1,11 +1,12 @@
 import asyncio
+import fcntl
 import json
 import os
 from pathlib import Path
 import pty
 import select
+import struct
 import subprocess
-import sys
 import tempfile
 import termios
 import time
@@ -13,6 +14,50 @@ import unittest
 from unittest.mock import AsyncMock, patch
 
 import tiny_axe as app
+
+ROOT = Path(__file__).resolve().parent
+
+
+class InstallerTest(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory(prefix="Tiny Axe ")
+        self.addCleanup(temp.cleanup)
+        self.home = Path(temp.name)
+        self.command = self.home / ".local/bin/tiny-axe"
+        self.env = dict(os.environ, HOME=str(self.home))
+
+    def install(self):
+        subprocess.run([ROOT / "install.sh"], cwd=self.home, env=self.env,
+                       check=True, capture_output=True)
+
+    def test_install_upgrade_and_reinstall(self):
+        self.command.parent.mkdir(parents=True)
+        self.command.write_text("#!/bin/sh\n# tiny-axe launcher, installed by mix\n")
+        for _ in range(2):
+            self.install()
+            self.assertEqual(self.command.read_bytes(), (ROOT / "tiny_axe.py").read_bytes())
+            result = subprocess.check_output([self.command, "--help"], cwd=self.home, env=self.env)
+            self.assertIn(b"--demo", result)
+        self.assertFalse((self.home / ".zshrc").exists())
+
+    def test_different_command_is_preserved(self):
+        self.command.parent.mkdir(parents=True)
+        self.command.write_text("some other program")
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.install()
+        self.assertEqual(self.command.read_text(), "some other program")
+
+    def test_incomplete_download_preserves_working_install(self):
+        self.install()
+        curl = self.home / "curl"
+        curl.write_text("#!/bin/sh\nexit 22\n")
+        curl.chmod(0o755)
+        result = subprocess.run(["sh"], input=(ROOT / "install.sh").read_bytes(),
+                                cwd=self.home, capture_output=True,
+                                env=dict(self.env, PATH=f"{self.home}:{self.env['PATH']}"))
+        self.assertEqual(result.returncode, 22)
+        self.assertEqual(self.command.read_bytes(), (ROOT / "tiny_axe.py").read_bytes())
+        self.assertEqual(list(self.command.parent.iterdir()), [self.command])
 
 
 class PhoneTests(unittest.TestCase):
@@ -116,11 +161,13 @@ class TerminalTest(unittest.TestCase):
             rex.chmod(0o700)
             log = Path(directory, "action")
             master, slave = pty.openpty()
-            termios.tcsetwinsize(slave, (24, 36))
+            fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 24, 36, 0, 0))
             original = termios.tcgetattr(slave)
-            proc = subprocess.Popen([sys.executable, app.__file__, "--demo"],
-                stdin=slave, stdout=slave, stderr=slave,
-                env={**os.environ, "PATH": directory, "LOG": str(log), "REX_BLOCK": "test"})
+            env = dict(os.environ, HOME=directory, LOG=str(log), REX_BLOCK="test",
+                       PATH=directory + ":" + os.environ["PATH"])
+            subprocess.run([ROOT / "install.sh"], cwd=directory, env=env, check=True, capture_output=True)
+            proc = subprocess.Popen([Path(directory, ".local/bin/tiny-axe"), "--demo"],
+                stdin=slave, stdout=slave, stderr=slave, env=env, cwd=directory)
             def wait_for(needle):
                 end = time.monotonic()+3
                 data = b""
