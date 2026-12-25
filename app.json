@@ -2,7 +2,13 @@
   "expo": {
     "name": "Tiny Axe",
     "slug": "tiny-axe",
-    "version": "1.0.0",
+    "version": "1.1.0",
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/f3eca5af-ccef-40fd-a607-48af1f9820f7"
+    },
     "scheme": "tinyaxe",
     "platforms": [
       "ios",

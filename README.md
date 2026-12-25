@@ -132,6 +132,16 @@ commit before building. Open the completed build from the
 in Safari on that iPhone and tap **Install**. This profile bundles the JavaScript and runs
 without a Metro server. Live conversations still need the Mac bridge.
 
+**Updating the installed app without a build.** Builds from version 1.1.0 on
+include `expo-updates`. After committing a change that touches only JavaScript,
+TypeScript or bundled images, run `npm run ios:update`. The phone downloads the
+update the next time the app opens and uses it the time after that, so close
+and reopen the app twice. A new build (`npm run ios:preview`) is needed only
+when something native changes: a dependency with native code, `app.json`,
+permissions or the icon. When that happens, raise `version` in `app.json`
+first. Updates are matched to builds by that version, and an update must never
+reach a build with different native code.
+
 ## Verify changes
 
 ```sh
