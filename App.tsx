@@ -58,6 +58,7 @@ function Shell() {
   const [providersError, setProvidersError] = useState('');
   // Project folders on the active computer. null when its bridge is too old to have them.
   const [folders, setFolders] = useState<Folder[] | null>(null);
+  const [start, setStart] = useState<{ name: string; path: string } | undefined>();
   const current = useRef(pair);
   current.current = pair;
   const inflight = useRef(new Set<AbortController>());
@@ -121,6 +122,7 @@ function Shell() {
       // Both before the agents show, so picking one always knows whether to ask for a folder.
       const [reply, list] = await Promise.all([ask({ kind: 'providers' }), ask({ kind: 'folders' }).catch(() => null)]);
       setFolders(list?.kind === 'folders' ? list.folders : null);
+      setStart(list?.kind === 'folders' ? list.start : undefined);
       if (reply?.kind === 'providers') setProviders(reply.providers);
     } catch (err) {
       setProvidersError(message(err, 'Couldn’t check the agents on your computer.'));
@@ -202,7 +204,7 @@ function Shell() {
         <View style={s.flex}>
           {tab === 'sessions'
             ? <Home ask={ask} pair={pair} host={host} haptics={haptics} sessions={sessions} loading={loading} error={error}
-                providers={providers} providersError={providersError} folders={folders} onAdd={addOne}
+                providers={providers} providersError={providersError} folders={folders} start={start} onAdd={addOne}
                 onRefresh={() => void refreshSessions()} onLoadProviders={() => void loadProviders(true)}
                 onOpen={info => { if (haptics) vibrate('tick'); setOpen({ key: info.id, id: info.id, provider: info.provider, title: info.title, folder: info.folder }); }}
                 onNew={(provider, folder) => setOpen({ key: 'new-' + Date.now(), provider, folderId: folder?.id, folder: folder?.name })}

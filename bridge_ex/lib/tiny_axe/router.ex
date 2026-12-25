@@ -132,7 +132,19 @@ defmodule TinyAxe.Router do
 
   # The phone sees each folder's name and where it is, written from your home folder.
   defp dispatch(ctx, %{"kind" => "folders"}) do
+    start = TinyAxe.Store.start_folder(ctx.store)
+
     %{kind: "folders", folders: Enum.map(TinyAxe.Store.folders(ctx.store), &shown_folder/1)}
+    |> maybe(:start, if(start && File.dir?(start), do: %{name: Path.basename(start), path: TinyAxe.Folders.tilde(start)}))
+  end
+
+  # The folder to offer first for new sessions. It is only a suggestion: agents get in when a
+  # session is started there, with the access chosen then.
+  defp dispatch(ctx, %{"kind" => "start-folder", "path" => path}) when is_binary(path) do
+    case allowed(ctx, path) do
+      {:ok, dir} -> TinyAxe.Store.set_start_folder(ctx.store, dir); dispatch(ctx, %{"kind" => "folders"})
+      {:error, message} -> error(message)
+    end
   end
 
   defp dispatch(ctx, %{"kind" => "close-folder", "id" => id}) when is_binary(id) do
@@ -162,10 +174,7 @@ defmodule TinyAxe.Router do
   end
 
   defp dispatch(ctx, %{"kind" => "open-folder", "path" => path, "ask" => ask}) when is_binary(path) and is_boolean(ask) do
-    # One that was allowed on the computer may be anywhere, so it is matched before the rules for new ones.
-    known = Enum.find(TinyAxe.Store.folders(ctx.store), &(TinyAxe.Folders.tilde(&1.path) == path))
-
-    case if(known, do: {:ok, known.path}, else: TinyAxe.Folders.openable(path)) do
+    case allowed(ctx, path) do
       {:ok, dir} -> %{kind: "folder", folder: shown_folder(TinyAxe.Store.add_folder(ctx.store, dir, ask))}
       {:error, message} -> error(message)
     end
@@ -259,6 +268,12 @@ defmodule TinyAxe.Router do
   defp dogears(ctx) do
     list = for d <- TinyAxe.Store.dogears(ctx.store), do: Map.reject(d, fn {_, v} -> v in [nil, false] end)
     %{kind: "dogears", dogears: list}
+  end
+
+  # One that was allowed on the computer may be anywhere, so it is matched before the rules for new ones.
+  defp allowed(ctx, path) do
+    known = Enum.find(TinyAxe.Store.folders(ctx.store), &(path in [&1.path, TinyAxe.Folders.tilde(&1.path)]))
+    if known, do: {:ok, known.path}, else: TinyAxe.Folders.openable(path)
   end
 
   defp activity(ctx, %{} = s) do

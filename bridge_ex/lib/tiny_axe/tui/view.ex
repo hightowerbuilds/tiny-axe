@@ -21,7 +21,8 @@ defmodule TinyAxe.TUI.View do
   defp label(text, w), do: [{"── ", :faint}, {text, :muted}, {" " <> String.duplicate("─", max(0, w - width(text) - 4)), :faint}]
 
   defp header(m, w) do
-    left = [{" tiny-axe", [:orange, :bold]}, {" ▸ ", :faint}] ++ if(m.bridge, do: [{m.bridge.name, :soft}, {"  #{m.bridge.address}:#{m.bridge.port}", :muted}], else: [])
+    left = [{" tiny-axe", [:orange, :bold]}, {" ▸ ", :faint}] ++ if(m.bridge, do: [{m.bridge.name, :soft}, {"  #{m.bridge.address}:#{m.bridge.port}", :muted}], else: []) ++
+      if(m.bridge && m.start, do: [{"  " <> clean(m.start["path"]), :blue}], else: [])
 
     right =
       case m.status do
@@ -58,8 +59,8 @@ defmodule TinyAxe.TUI.View do
         %{tab: :activity} -> [{"↑↓", "session"}]
         %{tab: :phone} -> [{"c", "copy code"}, {"n", "new code"}]
         %{tab: :agents} -> [{"↑↓", "agent"}, {"enter", "connect"}]
-        %{tab: :folders, place: nil} -> [{"a", "add"}, {"enter", "switch access"}, {"d", "remove"}]
-        %{tab: :folders} -> [{"enter", "open"}, {"←", "up"}, {"f", "full access here"}, {"o", "ask first here"}, {"esc", "cancel"}]
+        %{tab: :folders, place: nil} -> [{"a", "add"}, {"enter", "switch access"}, {"s", "start here"}, {"d", "remove"}]
+        %{tab: :folders} -> [{"enter", "open"}, {"←", "up"}, {"s", "start here"}, {"f", "add, full access"}, {"o", "add, ask first"}, {"esc", "cancel"}]
       end
 
     manage = if m.place, do: [], else: [{"tab", "next"}, {"r", "restart"}] ++ if(m.bridge, do: [{"x", "stop"}], else: [])
@@ -146,9 +147,10 @@ defmodule TinyAxe.TUI.View do
         pick([{" ▸ ", color}, {how <> "  ", color}, {clean(f["name"]), [:text, :bold]}, {"  " <> clean(f["path"]), :muted}], w, i == m.at.folders)
       end
 
+    start = if m.start, do: [[{"New sessions start in ", :muted}, {clean(m.start["path"]), :blue}], []], else: []
     about = [[]] ++ para("Phones can start agents in these folders, and choose others in your home folder. Full access: agents run any command without asking. Asks first: each edit and command waits for your OK on the phone.", w, :muted)
-    list = if rows == [], do: [[{"No folders yet. Press a to add one, or choose one on the phone.", :soft}]], else: window(rows, m.at.folders, max(1, h - length(about)))
-    list ++ about
+    list = if rows == [], do: [[{"No folders yet. Press a to add one, or choose one on the phone.", :soft}]], else: window(rows, m.at.folders, max(1, h - length(about) - length(start)))
+    start ++ list ++ about
   end
 
   # Pieces of the activity screen
@@ -163,8 +165,10 @@ defmodule TinyAxe.TUI.View do
       for s <- m.sessions do
         {glyph, color} = look(m, s)
         age = ago(s["updated"])
-        title = clip(clean(s["title"]) |> String.replace("\n", " "), w - 4 - width(age))
-        pick(fit([{" #{glyph} ", color}, {title, if(s["state"] == "idle", do: :soft, else: :text)}], w - width(age) - 1) ++ [{age <> " ", :muted}], w, s == now)
+        # Sessions from every folder share this list, so each says where it works.
+        folder = if s["folder"], do: clip(clean(s["folder"]), div(w, 3)) <> "  ", else: ""
+        title = clip(clean(s["title"]) |> String.replace("\n", " "), w - 4 - width(age) - width(folder))
+        pick(fit([{" #{glyph} ", color}, {folder, :blue}, {title, if(s["state"] == "idle", do: :soft, else: :text)}], w - width(age) - 1) ++ [{age <> " ", :muted}], w, s == now)
       end
 
     [label("sessions · #{length(rows)}", w) | window(rows, at, h - 1)]

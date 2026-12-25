@@ -21,11 +21,11 @@ defmodule TinyAxe.TUITest do
   defp keys(m, list), do: Enum.reduce(list, {m, []}, fn key, {m, _} -> Model.key(m, key) end)
   defp reply(m, tag, body), do: m |> Model.news({:reply, tag, {:ok, body}}) |> elem(0)
 
-  defp session(id, extra \\ %{}),
+  defp session(id, extra),
     do: Map.merge(%{"id" => id, "title" => "Chat " <> id, "provider" => "claude", "state" => "idle", "updated" => System.system_time(:millisecond)}, extra)
 
   defp busy do
-    reply(up(), :activity, %{"kind" => "activity", "phones" => [], "sessions" => [session("one", %{"waiting" => true, "state" => "working"}), session("two")],
+    reply(up(), :activity, %{"kind" => "activity", "phones" => [], "sessions" => [session("one", %{"waiting" => true, "state" => "working"}), session("two", %{"folder" => "website"})],
       "audit" => [%{"at" => 0, "summary" => "npm test\nmore", "allowed" => true, "auto" => true}, %{"at" => 0, "summary" => "rm -rf x", "allowed" => false, "auto" => false}],
       "session" => %{"thread" => "one", "title" => "Chat one", "provider" => "claude", "state" => "working", "folder" => "garden", "prompt" => "Fix it",
         "steps" => ["read README.md"], "answer" => Enum.map_join(1..80, "\n", &"line #{&1}"), "approval" => %{"summary" => "edit README.md"}}})
@@ -43,7 +43,7 @@ defmodule TinyAxe.TUITest do
 
   test "the activity screen shows sessions, the newest of the reply, and what waits for the phone" do
     text = screen(busy())
-    for part <- ["● running", "sessions · 2", "Chat two", "● claude · garden  waiting", "❯ Fix it", "▸ read README.md", "line 80",
+    for part <- ["● running", "sessions · 2", "website  Chat two", "● claude · garden  waiting", "❯ Fix it", "▸ read README.md", "line 80",
                  "Waiting for your OK on the phone", "edit README.md", "› npm test", "✕ rm -rf x", "▲1"], do: assert(text =~ part, part)
     refute text =~ "line 1 "
     # Any size stays exact, down to one that is too small to use.
@@ -103,6 +103,26 @@ defmodule TinyAxe.TUITest do
     assert {_, [{:ask, :place, %{path: "~"}}]} = Model.key(m, :left)
     assert {_, [{:ask, :opened, %{path: "~/code", ask: true}}]} = Model.key(m, "o")
     assert {%{place: nil}, []} = Model.key(m, :esc)
+  end
+
+  test "new sessions start where the app was opened, and that can be changed" do
+    {m, todo} = Model.new(folder: "/x/code/app") |> Model.news({:bridge, {:ok, @bridge}})
+    assert {:ask, :start, %{kind: "start-folder", path: "/x/code/app"}} in todo
+    # Only once: a restart doesn't undo a later choice.
+    {_, again} = Model.news(m, {:bridge, {:ok, @bridge}})
+    refute Enum.any?(again, &match?({:ask, :start, _}, &1))
+
+    m = reply(m, :start, %{"folders" => [%{"id" => "f", "name" => "web", "path" => "~/web", "ask" => true}], "start" => %{"name" => "app", "path" => "~/code/app"}})
+    assert screen(m) =~ "192.168.1.9:8787  ~/code/app" and m.notice =~ "New sessions start in ~/code/app"
+    {m, _} = Model.key(m, "4")
+    assert screen(m) =~ "New sessions start in ~/code/app"
+    assert {_, [{:ask, :start, %{path: "~/web"}}]} = Model.key(m, "s")
+
+    # Run again in another folder, the command tells this window instead of opening a second one.
+    assert {_, [{:ask, :start, %{path: "/x/other"}}]} = Model.news(m, {:note, "folder /x/other"})
+    assert {%{opened: "/x/other"}, []} = Model.news(%{m | bridge: nil}, {:note, "folder /x/other"})
+    assert {%{notice: "Tiny Axe is open here."}, []} = Model.news(m, {:note, "show"})
+    assert {_, [:quit]} = Model.news(m, {:note, "close"})
   end
 
   test "a stopped, older or lost bridge says what to do, and quitting only quits" do

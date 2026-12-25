@@ -9,6 +9,9 @@ defmodule TinyAxe.TUI do
 
   One process reads keys, one loop owns the model and the screen, and every request runs in its
   own process, so a slow answer never freezes the keys.
+
+  Only one window is open per computer. The launcher sees to that, and leaves a note in
+  `~/.tiny-axe/app-note` when it is run again somewhere else.
   """
   alias TinyAxe.{Client, Daemon}
   alias TinyAxe.TUI.{Model, Text, View}
@@ -35,7 +38,13 @@ defmodule TinyAxe.TUI do
     spawn_link(fn -> read_keys(me) end)
     connect()
     :timer.send_interval(@tick, :tick)
-    loop(%{model: Model.new(tab: tab), shown: [], size: nil, asking: MapSet.new(), esc: ""})
+    loop(%{model: Model.new(tab: tab, folder: folder()), shown: [], size: nil, asking: MapSet.new(), esc: ""})
+  end
+
+  # Where the command was run. The home folder is no project, so it changes nothing.
+  defp folder do
+    folder = System.get_env("TINY_AXE_FOLDER")
+    if folder not in [nil, ""] and TinyAxe.Folders.tilde(folder) != "~", do: folder
   end
 
   defp loop(s) do
@@ -57,6 +66,7 @@ defmodule TinyAxe.TUI do
     # A lone Escape is one with nothing after it by the next tick.
     s = if s.esc == "\e", do: press(%{s | esc: ""}, :esc), else: s
     s = update_in(s.model.spin, &(&1 + 1))
+    s = if rem(s.model.spin, 4) == 0, do: read_note(s), else: s
 
     if s.model.bridge && rem(s.model.spin, @poll) == 0 do
       shown = Model.watched(s.model)
@@ -64,6 +74,19 @@ defmodule TinyAxe.TUI do
       carry_out({s.model, [Model.activity(shown && shown["id"]) | again]}, s)
     else
       s
+    end
+  end
+
+  defp read_note(s) do
+    file = Path.join(TinyAxe.Identity.home(), "app-note")
+
+    with {:ok, note} <- File.read(file) do
+      File.rm(file)
+      # The bell marks this window, so it is easy to find.
+      if note != "close", do: IO.write("\a")
+      hear(s, {:note, note})
+    else
+      _ -> s
     end
   end
 

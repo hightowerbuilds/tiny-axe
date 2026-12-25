@@ -70,7 +70,8 @@ export type Reply =
   | { kind: 'session'; thread: string; provider: ProviderId; turns: Turn[]; state: SessionState; pending?: string; partial?: string;
       error?: string; folder?: string; approval?: Approval; steps?: string[];
       title?: string; started?: number; updated?: number; ended?: number }
-  | { kind: 'folders'; folders: Folder[] }
+  // start: the folder to offer first, where the terminal app was last opened.
+  | { kind: 'folders'; folders: Folder[]; start?: { name: string; path: string } }
   | { kind: 'browse'; path: string; up?: string; folders: FoundFolder[] }
   | { kind: 'folder'; folder: Folder }
   | { kind: 'approved'; thread: string; call: string }

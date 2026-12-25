@@ -24,6 +24,10 @@ defmodule TinyAxe.Store do
   def add_folder(store, path, ask \\ true), do: GenServer.call(store, {:add_folder, path, ask})
   def remove_folder(store, path), do: GenServer.call(store, {:remove_folder, path})
 
+  @doc "The folder new sessions start in unless you pick another: where the terminal app was last opened, or nil."
+  def start_folder(store), do: GenServer.call(store, :start_folder)
+  def set_start_folder(store, path), do: GenServer.call(store, {:set_start_folder, path})
+
   @doc "Records a decision on a tool call: who allowed or denied what, and when."
   def audit(store, entry), do: GenServer.call(store, {:audit, entry})
   def audit_log(store, session), do: GenServer.call(store, {:audit_log, session})
@@ -68,6 +72,7 @@ defmodule TinyAxe.Store do
       CREATE TABLE IF NOT EXISTS dogears (
         id TEXT PRIMARY KEY, kind TEXT NOT NULL, text TEXT NOT NULL, session TEXT, title TEXT,
         provider TEXT, created INTEGER NOT NULL, pos INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS settings (name TEXT PRIMARY KEY, value TEXT NOT NULL);
       """)
 
     # Databases from before agent access have no folder column yet.
@@ -137,6 +142,15 @@ defmodule TinyAxe.Store do
   def handle_call(:folders, _from, db) do
     rows = all(db, "SELECT id, path, name, ask FROM folders ORDER BY name, path", [])
     {:reply, Enum.map(rows, fn [id, path, name, ask] -> %{id: id, path: path, name: name, ask: ask == 1} end), db}
+  end
+
+  def handle_call(:start_folder, _from, db) do
+    {:reply, db |> all("SELECT value FROM settings WHERE name = 'start_folder'", []) |> List.flatten() |> List.first(), db}
+  end
+
+  def handle_call({:set_start_folder, path}, _from, db) do
+    run(db, "INSERT INTO settings (name, value) VALUES ('start_folder', ?1) ON CONFLICT (name) DO UPDATE SET value = ?1", [path])
+    {:reply, :ok, db}
   end
 
   # Adding a folder that is already there just changes whether agents ask first.

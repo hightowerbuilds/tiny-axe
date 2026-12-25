@@ -9,6 +9,7 @@ import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createBridge } from '../bridge/server.ts';
+import { seal } from '../src/protocol.ts';
 import type { Respond } from '../bridge/claude.ts';
 import type { CheckProviders } from '../bridge/providers.ts';
 
@@ -430,4 +431,20 @@ test('choose any folder in the home folder, with full access, and the agent work
   await page.getByRole('button', { name: 'New session' }).tap();
   await page.getByRole('button', { name: 'Claude', exact: true }).tap();
   await expect(page.getByLabel('Work in orchard, has full access')).toBeVisible();
+});
+
+test('the folder Tiny Axe was opened in on the computer is the first choice for a new session', async ({ page }) => {
+  test.skip(!elixir, 'Only the Elixir bridge has project folders.');
+  const root = mkdtempSync(join(homedir(), 'tiny-axe-ui-'));
+  homes.push(root);
+  const name = root.split('/').at(-1)!;
+  const wire = seal({ type: 'request', time: Date.now(), body: { kind: 'start-folder', path: root } as never }, pairing.split(':')[4]!, randomBytes(24));
+  await fetch(`http://127.0.0.1:${pairing.split(':')[3]}/v1/chat`, { method: 'POST', body: wire });
+  await open(page);
+  await page.getByLabel('Back to sessions').tap();
+  await page.getByRole('button', { name: 'New session' }).tap();
+  await page.getByRole('button', { name: 'Claude', exact: true }).tap();
+  await expect(page.getByLabel('Choose a folder')).toContainText('choose another folder');
+  await page.getByLabel(`Work in ${name}, open on the computer`).tap();
+  await expect(page.getByText(new RegExp('● claude · ' + name))).toBeVisible();
 });

@@ -20,6 +20,7 @@ type Props = {
   providers: ProviderStatus[] | null;
   providersError: string;
   folders: Folder[] | null;
+  start?: { name: string; path: string };
   onAdd: (code: string, name: string) => Promise<void>;
   onRefresh: () => void;
   onLoadProviders: () => void;
@@ -112,11 +113,11 @@ function Row({ session, holding, onPress, onHold, onArchive, onCancel }: {
   );
 }
 
-function AgentSheet({ ask, host, providers, providersError, folders, onLoadProviders, onSettings, close, pick }:
+function AgentSheet({ ask, host, providers, providersError, folders, start, onLoadProviders, onSettings, close, pick }:
   Props & { close: () => void; pick: (id: ProviderId, folder?: Folder) => void }) {
   // Picking an agent leads on to picking where it works.
   const [agent, setAgent] = useState<ProviderId | null>(null);
-  if (agent) return <FolderSheet ask={ask} host={host} agent={agent} folders={folders ?? []} close={close}
+  if (agent) return <FolderSheet ask={ask} host={host} agent={agent} folders={folders ?? []} start={start} close={close}
     back={() => setAgent(null)} pick={folder => pick(agent, folder)} />;
   return (
     <Modal animationType="slide" transparent onRequestClose={close}>

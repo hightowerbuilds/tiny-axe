@@ -24,7 +24,9 @@ defmodule TinyAxe.TUI.Model do
   def agents, do: @agents
 
   def new(opts \\ []) do
-    %{tab: Keyword.get(opts, :tab, :activity), bridge: nil, status: :starting, problem: nil, moved: false,
+    %{tab: Keyword.get(opts, :tab, :activity), bridge: nil, status: :starting, problem: nil,
+      # opened: the folder the app was run in, until the bridge has been told. start: where new sessions start.
+      opened: opts[:folder], start: nil,
       sessions: [], session: nil, audit: [], phones: [], providers: nil, folders: nil, place: nil,
       at: %{activity: 0, agents: 0, folders: 0, place: 0}, watching: nil, confirm: nil, notice: nil, spin: 0}
   end
@@ -95,6 +97,7 @@ defmodule TinyAxe.TUI.Model do
       key in [:up, :down] -> {move(m, :place, key, place["folders"]), []}
       key in [:enter, :right] and picked != nil -> {m, [{:ask, :place, %{kind: "browse", path: picked["path"]}}]}
       key in [:left, :backspace] and place["up"] != nil -> {m, [{:ask, :place, %{kind: "browse", path: place["up"]}}]}
+      key == "s" -> {%{m | place: nil}, [start(place["path"])]}
       key == "f" -> {m, [{:ask, :opened, %{kind: "open-folder", path: place["path"], ask: false}}]}
       key == "o" -> {m, [{:ask, :opened, %{kind: "open-folder", path: place["path"], ask: true}}]}
       true -> {m, []}
@@ -108,6 +111,7 @@ defmodule TinyAxe.TUI.Model do
       key in [:up, :down] -> {move(m, :folders, key, m.folders || []), []}
       key == "a" -> {m, [{:ask, :place, %{kind: "browse"}}]}
       folder == nil -> {m, []}
+      key == "s" -> {m, [start(folder["path"])]}
       key in [:enter, " "] and folder["ask"] == false -> {m, [{:ask, :opened, %{kind: "open-folder", path: folder["path"], ask: true}}]}
       key in [:enter, " "] ->
         ask_first(m, "Give agents full access from #{folder["name"]}? They won’t ask before running commands.",
@@ -132,6 +136,8 @@ defmodule TinyAxe.TUI.Model do
   def load(%{tab: :folders}), do: [{:ask, :folders, %{kind: "folders"}}]
   def load(_), do: []
 
+  defp start(path), do: {:ask, :start, %{kind: "start-folder", path: path}}
+
   def activity(thread), do: {:ask, :activity, %{kind: "activity", thread: thread}}
 
   defp next(tab, by), do: Enum.at(@tabs, Integer.mod(Enum.find_index(@tabs, &(&1 == tab)) + by, length(@tabs)))
@@ -142,10 +148,17 @@ defmodule TinyAxe.TUI.Model do
 
   # News
 
+  # From the launcher, run again in another folder while this window is open.
+  def news(m, {:note, "close"}), do: {m, [:quit]}
+  def news(%{bridge: nil} = m, {:note, "folder " <> path}), do: {%{m | opened: path}, []}
+  def news(m, {:note, "folder " <> path}), do: {m, [start(path)]}
+  def news(m, {:note, _}), do: {%{m | notice: "Tiny Axe is open here."}, []}
+
   def news(m, {:bridge, {:ok, bridge}}) do
     old = "activity" not in bridge.features
     m = %{m | bridge: if(old, do: nil, else: bridge), status: if(old, do: :old, else: :up), problem: nil}
-    {m, if(old, do: [], else: [activity(m.watching) | load(m)])}
+    where = if m.opened, do: start(m.opened), else: {:ask, :folders, %{kind: "folders"}}
+    if old, do: {m, []}, else: {%{m | opened: nil}, Enum.uniq([activity(m.watching), where | load(m)])}
   end
 
   def news(m, {:bridge, :stopped}), do: {%{m | bridge: nil, status: :stopped, problem: nil, sessions: [], session: nil, phones: []}, []}
@@ -166,7 +179,13 @@ defmodule TinyAxe.TUI.Model do
   end
 
   def news(m, {:reply, :providers, {:ok, %{"providers" => list}}}), do: {%{m | providers: list}, []}
-  def news(m, {:reply, :folders, {:ok, %{"folders" => list}}}), do: {keep_place(%{m | folders: list}), []}
+  def news(m, {:reply, :folders, {:ok, %{"folders" => list} = f}}), do: {keep_place(%{m | folders: list, start: f["start"]}), []}
+
+  def news(m, {:reply, :start, {:ok, %{"start" => %{"path" => path}} = f}}) do
+    {m, []} = news(m, {:reply, :folders, {:ok, f}})
+    {%{m | notice: "New sessions start in #{path}. You can pick another folder on the phone."}, []}
+  end
+
   def news(m, {:reply, :place, {:ok, %{"kind" => "browse"} = place}}), do: {put_in(%{m | place: place}.at.place, 0), []}
 
   def news(m, {:reply, :opened, {:ok, %{"folder" => folder}}}) do

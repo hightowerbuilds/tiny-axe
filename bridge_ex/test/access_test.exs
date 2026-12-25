@@ -193,6 +193,14 @@ defmodule TinyAxe.AccessTest do
     app = TinyAxe.Folders.real(Path.join(root, "app"))
     assert_received {:opts, %{folder: ^app, full: true}}
 
+    # Offering a folder first gives agents no access to it.
+    assert %{"start" => %{"name" => "notes", "path" => notes}, "folders" => [_]} =
+             request(api, %{kind: "start-folder", path: Path.join(root, "notes")})
+    assert notes == "~/#{name}/notes" and request(api, %{kind: "folders"})["start"]["path"] == notes
+    assert request(api, %{kind: "start-folder", path: "~/#{name}/.secret"})["kind"] == "error"
+    File.rmdir!(Path.join(root, "notes"))
+    refute Map.has_key?(request(api, %{kind: "folders"}), "start")
+
     # Switching it back to asking applies to the session's next message.
     assert %{"folder" => %{"id" => ^id, "ask" => true}} = request(api, %{kind: "open-folder", path: "~/#{name}/app", ask: true})
     request(api, %{kind: "chat", text: "more", thread: thread})

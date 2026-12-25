@@ -98,7 +98,8 @@ while the Elixir one settles in; both use the same key, so phones stay signed
 in either way.
 
 This opens **Tiny Axe in the terminal**. Run `npm run tui:install` once to get it as
-`tiny-axe-tui`, a command that works in any folder. It starts the bridge in the
+`tiny-axe-tui`, a command that works in any folder. The folder you run it in becomes the first
+choice for new sessions on the phone, where you can always pick another. It starts the bridge in the
 background, or connects to the one already running, and has four screens:
 
 | Screen | What it's for |
@@ -106,9 +107,14 @@ background, or connects to the one already running, and has four screens:
 | **activity** | Watch the open sessions: what each agent is doing, its reply as it is written, what is waiting for your OK on the phone, and the latest approvals. |
 | **phone** | The QR code to sign a phone in, `c` to copy the code, `n` for a new code that signs every phone out, and the phones that have connected. |
 | **agents** | Which agents are installed and signed in. Enter runs the agent's own sign-in or installer, then comes back. |
-| **folders** | Where agents may work. Add or remove a folder, and switch between full access and asking first. |
+| **folders** | Where agents may work. Add or remove a folder, switch between full access and asking first, and press `s` to choose where new sessions start. |
 
 Move with the arrow keys, Tab or 1 to 4. `r` restarts the bridge, `x` stops it and `q` quits.
+
+One window oversees the whole computer: every session in every folder. Run `tiny-axe-tui` again
+somewhere else and it doesn't open a second one; it hands that folder to the open window and says
+which window that is. `tiny-axe-tui --here` moves it to the window you are in.
+
 Quitting leaves the bridge running, so phones stay connected; after the computer restarts, open
 Tiny Axe once to start it again. Prompting happens only on the phone.
 

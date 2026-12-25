@@ -11,6 +11,8 @@ type Props = {
   agent: ProviderId;
   host: string;
   folders: Folder[];
+  // Where Tiny Axe was opened on the computer: the first choice.
+  start?: { name: string; path: string };
   close: () => void;
   back: () => void;
   pick: (folder?: Folder) => void;
@@ -19,7 +21,7 @@ type Place = { path: string; up?: string; folders: FoundFolder[] };
 
 // Where a new session works: a folder used before, any other in the computer's home folder, or
 // none. Full access is the usual choice; turning it on for a folder takes Face ID.
-export default function FolderSheet({ ask, agent, host, folders, close, back, pick }: Props) {
+export default function FolderSheet({ ask, agent, host, folders, start, close, back, pick }: Props) {
   const name = providerName(agent);
   const [full, setFull] = useState(true);
   // The folder being looked in, once browsing.
@@ -99,25 +101,19 @@ export default function FolderSheet({ ask, agent, host, folders, close, back, pi
               onPress={() => void work(place.path, folders.find(x => x.path === place.path))} />
             : <Text style={s.meta}>Open a folder to work in it.</Text>}
           </> : <ScrollView style={s.list} contentContainerStyle={{ gap: 10 }}>
+            {start && <Used folder={folders.find(x => x.path === start.path)} name={start.name} path={start.path}
+              first disabled={busy} onPress={known => void work(start.path, known)} />}
             <Pressable accessibilityRole="button" accessibilityLabel="Choose a folder" disabled={busy} onPress={() => void look()}
-              style={({ pressed }) => [s.row, { borderColor: c.orange }, pressed && { backgroundColor: c.raised }]}>
+              style={({ pressed }) => [s.row, !start && { borderColor: c.orange }, pressed && { backgroundColor: c.raised }]}>
               <Text style={[s.dot, { color: c.orange }]}>+</Text>
               <View style={s.flex}>
-                <Text style={s.name}>choose a folder</Text>
+                <Text style={s.name}>{start ? 'choose another folder' : 'choose a folder'}</Text>
                 <Text numberOfLines={1} style={s.meta}>anywhere in your home folder on {host || 'this computer'}</Text>
               </View>
               {busy ? <ActivityIndicator color={c.orange} /> : <Text style={s.meta}>›</Text>}
             </Pressable>
-            {folders.map(folder => <Pressable key={folder.id} accessibilityRole="button" disabled={busy}
-              accessibilityLabel={'Work in ' + folder.name + (folder.ask === false ? ', has full access' : '')}
-              onPress={() => void work(folder.path, folder)} style={({ pressed }) => [s.row, pressed && { backgroundColor: c.raised }]}>
-              <Text style={[s.dot, { color: c.orange }]}>▸</Text>
-              <View style={s.flex}>
-                <Text style={s.name}>{folder.name}</Text>
-                <Text numberOfLines={1} style={s.meta}>{folder.path}</Text>
-              </View>
-              <Text style={s.meta}>↵</Text>
-            </Pressable>)}
+            {folders.filter(x => x.path !== start?.path).map(folder => <Used key={folder.id} folder={folder} name={folder.name}
+              path={folder.path} disabled={busy} onPress={known => void work(folder.path, known)} />)}
             <Pressable accessibilityRole="button" accessibilityLabel="Just chat, no folder" disabled={busy} onPress={() => pick()}
               style={({ pressed }) => [s.row, pressed && { backgroundColor: c.raised }]}>
               <Text style={[s.dot, { color: c.faint }]}>○</Text>
@@ -131,6 +127,23 @@ export default function FolderSheet({ ask, agent, host, folders, close, back, pi
         </View>
       </View>
     </Modal>
+  );
+}
+
+function Used({ folder, name, path, first, disabled, onPress }: {
+  folder?: Folder; name: string; path: string; first?: boolean; disabled: boolean; onPress: (known?: Folder) => void;
+}) {
+  return (
+    <Pressable accessibilityRole="button" disabled={disabled} onPress={() => onPress(folder)}
+      accessibilityLabel={'Work in ' + name + (first ? ', open on the computer' : '') + (folder?.ask === false ? ', has full access' : '')}
+      style={({ pressed }) => [s.row, first && { borderColor: c.orange }, pressed && { backgroundColor: c.raised }]}>
+      <Text style={[s.dot, { color: c.orange }]}>▸</Text>
+      <View style={s.flex}>
+        <Text style={s.name}>{name}{first ? <Text style={{ color: c.orange }}> · open on the computer</Text> : null}</Text>
+        <Text numberOfLines={1} style={s.meta}>{path}</Text>
+      </View>
+      <Text style={s.meta}>↵</Text>
+    </Pressable>
   );
 }
 

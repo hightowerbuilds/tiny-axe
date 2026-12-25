@@ -3,6 +3,10 @@
 # them work. The bridge it starts keeps running after you quit.
 set -u
 
+# New sessions start in the folder this was run from, unless you pick another.
+TINY_AXE_FOLDER=$(pwd -P)
+export TINY_AXE_FOLDER
+
 # Where the repository is, even when this is run through a link.
 self=$0
 while [ -L "$self" ]; do
@@ -10,6 +14,47 @@ while [ -L "$self" ]; do
   case $link in /*) self=$link ;; *) self=$(dirname "$self")/$link ;; esac
 done
 cd "$(dirname "$self")/../bridge_ex" || exit 1
+
+# One window oversees this computer. Running this again hands it the new folder and leaves;
+# `--here` closes that window and opens Tiny Axe in this one.
+home=${TINY_AXE_HOME:-$HOME/.tiny-axe}
+app="$home/app"
+note="$home/app-note"
+mkdir -p "$home" && chmod 700 "$home" || exit 1
+
+# Prints where the open window is. One that was killed leaves its file behind, so the process is checked.
+open_window() {
+  { read -r pid && read -r tty; } 2>/dev/null < "$app" || return 1
+  case $(ps -o command= -p "$pid" 2>/dev/null) in *tiny-axe-tui*) echo "$tty" ;; *) return 1 ;; esac
+}
+# Written whole, then moved into place, so the window never reads half of it.
+tell() { printf '%s' "$1" > "$note.$$" && mv "$note.$$" "$note"; }
+
+if where=$(open_window); then
+  if [ "${1:-}" = --here ]; then
+    tell close
+    tries=0
+    while open_window >/dev/null; do
+      tries=$((tries + 1))
+      if [ "$tries" -gt 50 ]; then
+        rm -f "$note"
+        echo "Tiny Axe is busy in the other window ($where), perhaps signing in to an agent. Finish there first." >&2
+        exit 1
+      fi
+      sleep 0.1
+    done
+  else
+    if [ "$TINY_AXE_FOLDER" = "$(cd "$HOME" && pwd -P)" ]; then
+      tell show
+      echo "Tiny Axe is already open in another window ($where)."
+    else
+      tell "folder $TINY_AXE_FOLDER"
+      echo "Tiny Axe is already open in another window ($where). It was told to start new sessions in $TINY_AXE_FOLDER."
+    fi
+    echo "To move it to this window: tiny-axe-tui --here"
+    exit 0
+  fi
+fi
 
 if ! command -v mix >/dev/null 2>&1; then
   echo "Tiny Axe needs Elixir 1.19 or later. On a Mac: brew install elixir" >&2
@@ -21,11 +66,20 @@ if ! [ -t 0 ] || ! [ -t 1 ]; then
 fi
 { mix deps.get && mix compile; } >/dev/null 2>&1 || { mix deps.get && mix compile || exit 1; }
 
+# Claimed in one step, so two started together can't both open.
+open_window >/dev/null || rm -f "$app"
+if ! (set -C; printf '%s\n%s\n' "$$" "$(tty | sed 's|^/dev/||')" > "$app") 2>/dev/null; then
+  echo "Tiny Axe is already open in another window." >&2
+  exit 1
+fi
+rm -f "$note"
+trap 'rm -f "$app"' EXIT
+
 TINY_AXE_RUN=$(mktemp) || exit 1
 export TINY_AXE_RUN
 saved=$(stty -g)
 restore() { stty "$saved"; printf '\033[0m\033[?25h'; }
-trap 'restore; rm -f "$TINY_AXE_RUN"' EXIT
+trap 'restore; rm -f "$TINY_AXE_RUN" "$app"' EXIT
 trap 'exit 1' HUP TERM
 
 while :; do
@@ -41,7 +95,7 @@ while :; do
   PATH="$HOME/.local/bin:$HOME/.bun/bin:$PATH" sh -c "$command"
   printf '\nPress Enter to go back to Tiny Axe. '
   read -r _
-  export TINY_AXE_TAB=agents
+  export TINY_AXE_TAB=agents TINY_AXE_FOLDER=
 done
 # After a crash the other screen may still be up.
 [ "$code" = 0 ] || printf '\033[?1049l'

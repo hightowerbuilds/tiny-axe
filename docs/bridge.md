@@ -83,9 +83,13 @@ found one running.
 - **The launcher** puts the terminal in raw mode and restores it even after a crash. To sign in to
   an agent, the app exits with code 10, the launcher runs that agent's own command in the
   terminal, then starts the app again.
+  It also keeps the app to one window per computer: `~/.tiny-axe/app` names the open one, and a
+  second run leaves its folder in `app-note` for that window and ends.
 - **`activity {thread}`** gives it every open session, one of them in full, the latest approvals
   and the phones that connected. Unlike `session`, it doesn't clear "done" or "needs you".
-  `close-folder {id}` takes a folder off the list.
+  `close-folder {id}` takes a folder off the list. `start-folder {path}` names the folder the
+  phone offers first, which the app sets to the one it was run in. That alone gives agents no
+  access; starting a session there does, with the access chosen on the phone.
 - Text from agents is stripped of escape codes and control characters before it is drawn.
 
 ## Agent adapters
