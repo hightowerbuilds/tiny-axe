@@ -79,7 +79,8 @@ found one running.
   such as after a change of network. It does not start at login yet.
 - **`TinyAxe.TUI`** is the loop. `TUI.Model` turns keys and news into a new model and a list of
   things to do, and `TUI.View` turns the model into lines; both are pure, so the tests press keys
-  and read screens without a terminal. No libraries.
+  and read screens without a terminal. No libraries. Each piece of a line carries what a click or
+  the wheel does on it, so the mouse always acts on what is drawn, in any window size.
 - **The launcher** puts the terminal in raw mode and restores it even after a crash. To sign in to
   an agent, the app exits with code 10, the launcher runs that agent's own command in the
   terminal, then starts the app again.

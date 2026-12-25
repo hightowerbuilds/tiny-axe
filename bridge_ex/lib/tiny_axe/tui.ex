@@ -16,7 +16,14 @@ defmodule TinyAxe.TUI do
   alias TinyAxe.{Client, Daemon}
   alias TinyAxe.TUI.{Model, Text, View}
 
+  import Bitwise
+
   @tick 120
+  # A question's buttons ignore clicks for its first moment: a double click on "stop" isn't a yes.
+  @settle 500
+  # Presses, movement and the wheel, with positions as plain numbers.
+  @mouse_on "\e[?1003h\e[?1006h"
+  @mouse_off "\e[?1003l\e[?1006l"
   # Ticks between looks at the bridge: about a second.
   @poll 8
   # The launcher runs the command in this file, then starts the app again.
@@ -33,12 +40,13 @@ defmodule TinyAxe.TUI do
       true -> :activity
     end
 
-    IO.write("\e[?1049h\e[?25l\e[2J")
+    IO.write(["\e[?1049h\e[?25l\e[2J", @mouse_on])
     me = self()
     spawn_link(fn -> read_keys(me) end)
     connect()
     :timer.send_interval(@tick, :tick)
-    loop(%{model: Model.new(tab: tab, folder: folder()), shown: [], size: nil, asking: MapSet.new(), esc: ""})
+    loop(%{model: Model.new(tab: tab, folder: folder()), shown: [], size: nil, asking: MapSet.new(), esc: "",
+      pointer: nil, asked_at: 0})
   end
 
   # Where the command was run. The home folder is no project, so it changes nothing.
@@ -48,16 +56,21 @@ defmodule TinyAxe.TUI do
   end
 
   defp loop(s) do
-    s = draw(s)
-
+    # Moving the mouse sends a flood of keys, so everything that has arrived is read before drawing.
     receive do
-      {:key, char} -> s |> typed(char) |> loop()
-      :tick -> s |> tick() |> loop()
-      {:reply, tag, _} = news -> %{s | asking: MapSet.delete(s.asking, tag)} |> hear(news) |> loop()
-      {:bridge, _} = news -> s |> hear(news) |> loop()
-      _ -> loop(s)
+      message -> s |> took(message) |> loop()
+    after
+      0 ->
+        s = draw(s)
+        receive do: (message -> s |> took(message) |> loop())
     end
   end
+
+  defp took(s, {:key, char}), do: typed(s, char)
+  defp took(s, :tick), do: tick(s)
+  defp took(s, {:reply, tag, _} = news), do: hear(%{s | asking: MapSet.delete(s.asking, tag)}, news)
+  defp took(s, {:bridge, _} = news), do: hear(s, news)
+  defp took(s, _), do: s
 
   defp hear(s, news), do: s.model |> Model.news(news) |> carry_out(s)
   defp press(s, key), do: s.model |> Model.key(key) |> carry_out(s)
@@ -90,7 +103,12 @@ defmodule TinyAxe.TUI do
     end
   end
 
-  defp carry_out({model, todo}, s), do: Enum.reduce(todo, %{s | model: model}, &carry_out_one/2)
+  defp carry_out({model, todo}, s) do
+    s = if model.confirm && model.confirm != s.model.confirm, do: %{s | asked_at: now()}, else: s
+    Enum.reduce(todo, %{s | model: model}, &carry_out_one/2)
+  end
+
+  defp now, do: System.monotonic_time(:millisecond)
 
   # One request of each kind at a time, except that picking another session asks right away.
   defp carry_out_one({:ask, tag, body}, s) do
@@ -109,6 +127,7 @@ defmodule TinyAxe.TUI do
   defp carry_out_one(:restart, s), do: manage(s, fn b -> with :ok <- stop(b), do: Daemon.start() end)
   defp carry_out_one(:new_code, s), do: manage(s, fn b -> with :ok <- stop(b), do: Daemon.start(["--new-code"]) end)
   defp carry_out_one(:stop, s), do: manage(s, fn b -> with :ok <- stop(b), do: :stopped end)
+  defp carry_out_one({:mouse, on}, s), do: (IO.write(if(on, do: @mouse_on, else: @mouse_off)); %{s | pointer: nil})
   defp carry_out_one({:copy, text}, s), do: (copy(text); s)
   defp carry_out_one({:run, command}, _s), do: (File.write!(System.fetch_env!("TINY_AXE_RUN"), command); leave(@run_code))
   defp carry_out_one(:quit, _s), do: leave(0)
@@ -128,7 +147,7 @@ defmodule TinyAxe.TUI do
   end
 
   defp leave(code) do
-    IO.write("\e[0m\e[?25h\e[?1049l")
+    IO.write([@mouse_off, "\e[0m\e[?25h\e[?1049l"])
     System.halt(code)
   end
 
@@ -138,6 +157,7 @@ defmodule TinyAxe.TUI do
     {:ok, h} = with {:error, _} <- :io.rows(), do: {:ok, 24}
     same = s.size == {w, h}
     lines = View.render(s.model, w, h)
+    lines = with {x, y} when y < h <- s.pointer, do: List.update_at(lines, y, &Text.hover(&1, x)), else: (_ -> lines)
 
     changed =
       for {line, i} <- Enum.with_index(lines), not same or Enum.at(s.shown, i) != line,
@@ -158,7 +178,7 @@ defmodule TinyAxe.TUI do
   end
 
   @sequences %{"\e[A" => :up, "\e[B" => :down, "\e[C" => :right, "\e[D" => :left, "\eOA" => :up, "\eOB" => :down,
-               "\eOC" => :right, "\eOD" => :left, "\e[Z" => :back_tab}
+               "\eOC" => :right, "\eOD" => :left, "\e[Z" => :back_tab, "\e[5~" => :page_up, "\e[6~" => :page_down}
 
   defp typed(%{esc: ""} = s, "\e"), do: %{s | esc: "\e"}
   defp typed(%{esc: ""} = s, char), do: press(s, name(char))
@@ -167,11 +187,39 @@ defmodule TinyAxe.TUI do
     seq = s.esc <> char
 
     cond do
-      key = @sequences[seq] -> press(%{s | esc: ""}, key)
-      seq in ["\e[", "\eO"] or seq =~ ~r/^\e\[[0-9;]*$/ -> %{s | esc: seq}
+      key = @sequences[seq] -> page(%{s | esc: ""}, key)
+      mouse = Regex.run(~r/^\e\[<(\d+);(\d+);(\d+)([Mm])$/, seq, capture: :all_but_first) -> mouse(%{s | esc: ""}, mouse)
+      seq in ["\e[", "\eO"] or seq =~ ~r/^\e\[<?[0-9;]*$/ -> %{s | esc: seq}
       # Escape, then an ordinary key.
       s.esc == "\e" -> %{s | esc: ""} |> press(:esc) |> typed(char)
       true -> %{s | esc: ""}
+    end
+  end
+
+  # Page Up and Page Down move the reply, wherever the mouse is.
+  defp page(s, key) when key in [:page_up, :page_down] do
+    found = Enum.find_value(s.shown, fn line -> Enum.find_value(line, &with({_, _, %{wheel: {:reply, _, _} = on}} <- &1, do: on, else: (_ -> nil))) end)
+
+    case found do
+      {what, top, max} -> %{s | model: Model.scroll(s.model, what, top, max, if(key == :page_up, do: -10, else: 10))}
+      nil -> s
+    end
+  end
+
+  defp page(s, key), do: press(s, key)
+
+  # A report is a button with flags, a column and a row, and whether it went down (M) or up (m).
+  defp mouse(s, [button, x, y, way]) do
+    [button, x, y] = Enum.map([button, x, y], &String.to_integer/1)
+    s = %{s | pointer: {x - 1, y - 1}}
+    on = s.shown |> Enum.at(y - 1, []) |> Text.at(x - 1)
+
+    cond do
+      not s.model.mouse or way == "m" or (button &&& 32) != 0 -> s
+      (button &&& 64) != 0 and (button &&& 3) < 2 -> s.model |> Model.wheel(on[:wheel], if((button &&& 3) == 0, do: -1, else: 1)) |> carry_out(s)
+      (button &&& 67) != 0 or on[:click] == nil -> s
+      s.model.confirm && now() - s.asked_at < @settle -> s
+      true -> s.model |> Model.click(on.click) |> carry_out(s)
     end
   end
 

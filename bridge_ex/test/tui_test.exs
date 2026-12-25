@@ -125,6 +125,80 @@ defmodule TinyAxe.TUITest do
     assert {_, [:quit]} = Model.news(m, {:note, "close"})
   end
 
+  # Clicks the first place on the screen that shows this text.
+  defp click(m, text, w \\ 110, h \\ 36) do
+    line = Enum.find(View.render(m, w, h), &(Text.plain(&1) =~ text)) || flunk("not on screen: #{text}")
+    [before, _] = String.split(Text.plain(line), text, parts: 2)
+    case Text.at(line, Text.width(before)) do
+      %{click: does} -> Model.click(m, does)
+      _ -> flunk("not clickable: #{text}")
+    end
+  end
+
+  test "every button can be clicked, and in a narrow window none is cut off" do
+    m = busy()
+    assert {%{watching: "two"}, [{:ask, :activity, %{thread: "two"}}]} = click(m, "Chat two")
+    assert {%{tab: :folders}, _} = click(m, "folders")
+    assert {%{tab: :activity}, _} = click(up(:phone), "activity")
+    assert {_, [{:copy, _}]} = click(up(:phone), "copy code")
+    assert {_, [:quit]} = click(m, "quit")
+
+    for tab <- Model.tabs(), {w, h} <- [{44, 14}, {55, 24}, {110, 36}] do
+      m = %{up(tab) | folders: [], providers: []}
+      for word <- ["restart", "stop", "quit", "mouse off", "activity", "folders"], do: click(m, word, w, h)
+      {asked, []} = click(m, "stop", w, h)
+      # Only the question's own buttons work while it is open.
+      assert {^asked, []} = click(asked, "folders", w, h)
+      assert {%{confirm: nil}, [:stop]} = click(asked, " yes", w, h)
+      assert {%{confirm: nil}, []} = click(asked, " no ", w, h)
+    end
+
+    {down, []} = Model.news(m, {:bridge, :stopped})
+    assert {_, [:start]} = click(down, "[ start the bridge ]")
+    assert {_, [{:mouse, false}]} = click(m, "mouse off")
+    assert {%{notice: nil}, []} = click(%{m | notice: "Copied"}, "Copied")
+  end
+
+  test "clicking folders and agents: the row picks, its switch or command acts" do
+    folder = &%{"id" => &1, "name" => &1, "path" => "~/" <> &1, "ask" => &2}
+    m = %{up(:folders) | folders: [folder.("app", true), folder.("web", false)]}
+    assert {%{at: %{folders: 1}}, []} = click(m, "web")
+    assert {%{at: %{folders: 1}}, [{:ask, :opened, %{path: "~/web", ask: true}}]} = click(m, "full access")
+    # Giving full access still asks first.
+    assert {%{confirm: {"Give agents full access from app?" <> _, _}}, []} = click(m, "asks first ")
+
+    place = reply(m, :place, %{"kind" => "browse", "path" => "~/code", "up" => "~", "folders" => [%{"name" => "x", "path" => "~/code/x"}, %{"name" => "yy", "path" => "~/code/yy"}]})
+    assert {_, [{:ask, :place, %{path: "~/code/yy"}}]} = click(place, "yy")
+    assert {_, [{:ask, :place, %{path: "~"}}]} = click(place, "← up")
+    assert {_, [{:ask, :opened, %{path: "~/code", ask: false}}]} = click(place, "add, full access")
+
+    agents = %{up(:agents) | providers: [%{"id" => "codex", "installed" => true, "signedIn" => false, "detail" => "Not signed in"}]}
+    assert {%{at: %{agents: 1}}, []} = click(agents, "codex")
+    assert {_, [{:run, "codex login"}]} = click(agents, "$ codex login")
+  end
+
+  test "the wheel scrolls the reply, which stays put until it is back at the end" do
+    m = busy()
+    [on | _] = for line <- View.render(m, 110, 36), %{wheel: {:reply, _, _} = on} <- [Text.at(line, 100)], do: on
+    {:reply, top, max} = on
+    assert top == max and max > 0
+    {up, []} = Model.wheel(m, on, -1)
+    assert up.scroll.reply == max - 3
+    text = screen(up)
+    refute text =~ "line 80"
+    assert text =~ "↓ latest" and text =~ "↑ earlier"
+    assert screen(up |> click("↓ latest") |> elem(0)) =~ "line 80"
+    assert {%{scroll: %{reply: nil}}, []} = Model.wheel(up, on, 1)
+    # Never past the start, and another session starts at its end.
+    top = Enum.reduce(1..100, m, fn _, m -> m |> Model.wheel(on, -1) |> elem(0) end)
+    assert top.scroll.reply == 0 and screen(top) =~ "line 1 "
+    assert {%{scroll: %{reply: nil}}, _} = click(top, "Chat two")
+    # Over the list it moves through the sessions, and a question holds it still.
+    assert {%{watching: "two"}, _} = Model.wheel(m, :list, 1)
+    asked = %{m | confirm: {"Sure?", :stop}}
+    assert {^asked, []} = Model.wheel(asked, :list, 1)
+  end
+
   test "a stopped, older or lost bridge says what to do, and quitting only quits" do
     {down, []} = Model.news(up(), {:reply, :activity, {:error, :down}})
     assert screen(down) =~ "stopped answering" and screen(down) =~ "start the bridge"

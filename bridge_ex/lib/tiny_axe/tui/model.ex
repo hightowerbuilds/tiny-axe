@@ -5,7 +5,7 @@ defmodule TinyAxe.TUI.Model do
 
   `{:ask, tag, body}` sends the bridge a request, `:start`, `:stop`, `:restart` and `:new_code`
   manage it, `{:copy, text}` fills the clipboard, `{:run, command}` leaves the screen to run a
-  command in the terminal, and `:quit` ends the app. The bridge keeps running after that.
+  command in the terminal, `{:mouse, on}` turns the mouse on or off, and `:quit` ends the app. The bridge keeps running after that.
 
   There is deliberately no way to prompt an agent here: that happens on the phone.
   """
@@ -28,7 +28,9 @@ defmodule TinyAxe.TUI.Model do
       # opened: the folder the app was run in, until the bridge has been told. start: where new sessions start.
       opened: opts[:folder], start: nil,
       sessions: [], session: nil, audit: [], phones: [], providers: nil, folders: nil, place: nil,
-      at: %{activity: 0, agents: 0, folders: 0, place: 0}, watching: nil, confirm: nil, notice: nil, spin: 0}
+      at: %{activity: 0, agents: 0, folders: 0, place: 0}, watching: nil, confirm: nil, notice: nil, spin: 0,
+      # reply: the first line of the reply in view, or nil to follow its end.
+      scroll: %{reply: nil, audit: 0}, mouse: true}
   end
 
   @doc "The session shown in full, by id: the one picked, or the first."
@@ -36,6 +38,28 @@ defmodule TinyAxe.TUI.Model do
 
   def command(id, provider) do
     if provider["installed"], do: {:sign_in, @connect[id].sign_in}, else: {:install, @connect[id].install}
+  end
+
+  # The mouse. What is under it comes from the screen: see `TinyAxe.TUI.View`.
+
+  @doc "A click. While a question is open only its own buttons work."
+  def click(%{confirm: {_, _}} = m, action) when action not in [{:key, "y"}, {:key, "n"}], do: {m, []}
+  def click(m, {:key, key}), do: key(m, key)
+  def click(m, {:watch, id}), do: watch(%{m | notice: nil}, id)
+  def click(m, {:pick, list, i}), do: {put_in(%{m | notice: nil}.at[list], i), []}
+  # A row's own button: pick the row, then press enter on it.
+  def click(m, {:enter, list, i}), do: m |> put_in([:at, list], i) |> key(:enter)
+  def click(m, {:scroll, what, to}), do: {put_in(m.scroll[what], to), []}
+
+  @doc "One notch of the wheel, `by` -1 or 1."
+  def wheel(%{confirm: {_, _}} = m, _, _), do: {m, []}
+  def wheel(m, {what, top, max}, by), do: {scroll(m, what, top, max, 3 * by), []}
+  def wheel(%{bridge: %{}} = m, on, by) when on == :list or m.tab in [:agents, :folders], do: key(m, if(by < 0, do: :up, else: :down))
+  def wheel(m, _, _), do: {m, []}
+
+  def scroll(m, what, top, max, by) do
+    to = clamp((m.scroll[what] || top) + by, max + 1)
+    put_in(m.scroll[what], if(what == :reply and to == max, do: nil, else: to))
   end
 
   # Keys
@@ -54,6 +78,12 @@ defmodule TinyAxe.TUI.Model do
   defp pressed(m, :back_tab), do: open(m, next(m.tab, -1))
   defp pressed(%{place: nil} = m, :right), do: open(m, next(m.tab, 1))
   defp pressed(%{place: nil} = m, :left), do: open(m, next(m.tab, -1))
+
+  defp pressed(m, "m") do
+    say = if m.mouse, do: "Mouse off, so you can select text. Press m to turn it back on.", else: "Mouse on."
+    {%{m | mouse: not m.mouse, notice: say}, [{:mouse, not m.mouse}]}
+  end
+
   defp pressed(m, "r"), do: ask_first(m, "Restart the bridge? Agents that are working will stop.", :restart)
 
   defp pressed(m, "x") do
@@ -67,7 +97,7 @@ defmodule TinyAxe.TUI.Model do
 
     case Enum.at(m.sessions, clamp(index + step(key), length(m.sessions))) do
       nil -> {m, []}
-      session -> {%{m | watching: session["id"], session: nil}, [activity(session["id"])]}
+      session -> watch(m, session["id"])
     end
   end
 
@@ -123,6 +153,11 @@ defmodule TinyAxe.TUI.Model do
 
   defp pressed(m, _key), do: {m, []}
 
+  defp watch(m, id) do
+    if watched(m)["id"] == id, do: {%{m | watching: id}, []},
+      else: {%{m | watching: id, session: nil, scroll: %{m.scroll | reply: nil}}, [activity(id)]}
+  end
+
   defp ask_first(m, question, action), do: {%{m | confirm: {question, action}}, []}
 
   defp act(m, action) when action in [:start, :restart, :new_code], do: {%{m | bridge: nil, status: :starting, problem: nil}, [action]}
@@ -175,6 +210,8 @@ defmodule TinyAxe.TUI.Model do
     # An answer about the session shown before this one is skipped.
     session = if shown && a["session"]["thread"] == shown["id"], do: a["session"], else: m.session
     session = if shown && session && session["thread"] == shown["id"], do: session
+    # A new prompt starts at the end of its own reply.
+    m = if session["prompt"] != m.session["prompt"], do: put_in(m.scroll.reply, nil), else: m
     {%{m | session: session}, if(shown && session == nil && m.watching != shown["id"], do: [activity(shown["id"])], else: [])}
   end
 

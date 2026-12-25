@@ -1,5 +1,10 @@
 defmodule TinyAxe.TUI.View do
-  @moduledoc "Draws the model as exactly `h` lines of `w` columns. Pure, so the tests can read the screen."
+  @moduledoc """
+  Draws the model as exactly `h` lines of `w` columns. Pure, so the tests can read the screen.
+
+  Pieces of a line say what a click or the wheel does on them (`TinyAxe.TUI.Text.on/2`), so what
+  can be clicked is always exactly what is drawn.
+  """
   import TinyAxe.TUI.Text
   alias TinyAxe.TUI.Model
 
@@ -8,11 +13,12 @@ defmodule TinyAxe.TUI.View do
   @colors %{"claude" => :orange, "codex" => :soft, "gemini" => :blue}
 
   def render(m, w, h) when w < 44 or h < 12,
-    do: fill([["Make this window a little bigger."], [{"q quit", :muted}]] |> tap(fn _ -> m end), w, h)
+    do: fill([["Make this window a little bigger."], button({"q", "quit", "q"})], w, h) |> tap(fn _ -> m end)
 
   def render(m, w, h) do
-    body = h - 5
-    [header(m, w), tabs(m), rule(w)] ++ fill(screen(m, w - 2, body) |> Enum.map(&[" " | &1]), w, body) ++ [rule(w), foot(m)]
+    foot = foot(m, w)
+    body = h - 4 - length(foot)
+    [header(m, w), tabs(m, w), rule(w)] ++ fill(screen(m, w - 2, body) |> Enum.map(&[" " | &1]), w, body) ++ [rule(w) | foot]
     |> fill(w, h)
   end
 
@@ -22,7 +28,7 @@ defmodule TinyAxe.TUI.View do
 
   defp header(m, w) do
     left = [{" tiny-axe", [:orange, :bold]}, {" ▸ ", :faint}] ++ if(m.bridge, do: [{m.bridge.name, :soft}, {"  #{m.bridge.address}:#{m.bridge.port}", :muted}], else: []) ++
-      if(m.bridge && m.start, do: [{"  " <> clean(m.start["path"]), :blue}], else: [])
+      if(m.bridge && m.start, do: ["  " | on([{clean(m.start["path"]), :blue}], press("4"))], else: [])
 
     right =
       case m.status do
@@ -32,56 +38,78 @@ defmodule TinyAxe.TUI.View do
         :stopped -> {"○ stopped ", :red}
       end
 
-    left = fit(left, w - width([right]))
-    left ++ [right]
+    does = case m.status do
+      :stopped -> press(:enter)
+      :old -> press("r")
+      _ -> %{}
+    end
+
+    fit(left, w - width([right])) ++ on([right], does)
   end
 
-  defp tabs(m) do
+  defp tabs(m, w) do
     waiting = Enum.count(m.sessions, & &1["waiting"])
 
     m |> Map.get(:tab) |> then(fn tab ->
       Model.tabs() |> Enum.with_index(1) |> Enum.flat_map(fn {t, n} ->
         name = to_string(t)
-        if(t == tab, do: [{" [ #{name} ]", [:text, :bold]}], else: [{"  #{n} ", :faint}, {name, :muted}]) ++
-          if(t == :activity and waiting > 0, do: [{" ▲#{waiting}", :amber}], else: []) ++ [" "]
+        number = if w < 54, do: " ", else: " #{n} "
+
+        [" " | on(if(t == tab, do: [{"[ #{name} ]", [:text, :bold]}], else: [{number, :faint}, {name <> " ", :muted}]) ++
+          if(t == :activity and waiting > 0, do: [{"▲#{waiting} ", :amber}], else: []), press(to_string(n)))]
       end)
     end)
   end
 
-  defp foot(%{confirm: {question, _}}), do: [{" ▲ " <> question, :amber}, {"  y", [:text, :bold]}, {" yes  ", :muted}, {"any other key", :text}, {" no", :muted}]
-  defp foot(%{notice: notice}) when is_binary(notice), do: [{" " <> notice, :text}]
+  # The buttons, on as many lines as they need. A narrow window still shows them all.
+  defp foot(%{confirm: {question, _}}, w),
+    do: Enum.map(para("▲ " <> question, w - 2, :amber), &[" " | &1]) ++ [button({"y", "yes", "y"}) ++ [" "] ++ button({"n", "no", "n"})]
 
-  defp foot(m) do
+  defp foot(%{notice: notice}, w) when is_binary(notice), do: Enum.map(para(notice, w - 2, :text), &on(fit([" " | &1], w), press(nil)))
+
+  defp foot(m, w) do
     own =
       case m do
-        %{bridge: nil, status: :stopped} -> [{"enter", "start the bridge"}]
+        %{bridge: nil, status: :stopped} -> [{"enter", "start the bridge", :enter}]
         %{bridge: nil} -> []
-        %{tab: :activity} -> [{"↑↓", "session"}]
-        %{tab: :phone} -> [{"c", "copy code"}, {"n", "new code"}]
-        %{tab: :agents} -> [{"↑↓", "agent"}, {"enter", "connect"}]
-        %{tab: :folders, place: nil} -> [{"a", "add"}, {"enter", "switch access"}, {"s", "start here"}, {"d", "remove"}]
-        %{tab: :folders} -> [{"enter", "open"}, {"←", "up"}, {"s", "start here"}, {"f", "add, full access"}, {"o", "add, ask first"}, {"esc", "cancel"}]
+        %{tab: :activity} -> [{"↑", "", :up}, {"↓", "session", :down}]
+        %{tab: :phone} -> [{"c", "copy code", "c"}, {"n", "new code", "n"}]
+        %{tab: :agents} -> [{"↑", "", :up}, {"↓", "agent", :down}, {"enter", "connect", :enter}]
+        %{tab: :folders, place: nil} -> [{"a", "add", "a"}, {"enter", "switch access", :enter}, {"s", "start here", "s"}, {"d", "remove", "d"}]
+        %{tab: :folders} -> [{"enter", "open", :enter}, {"←", "up", :left}, {"s", "start here", "s"}, {"f", "add, full access", "f"}, {"o", "add, ask first", "o"}, {"esc", "cancel", :esc}]
       end
 
-    manage = if m.place, do: [], else: [{"tab", "next"}, {"r", "restart"}] ++ if(m.bridge, do: [{"x", "stop"}], else: [])
-    Enum.flat_map(own ++ manage ++ [{"q", "quit"}], fn {key, does} -> [{" " <> key, [:text, :bold]}, {" #{does} ", :muted}] end)
+    manage = if m.place, do: [], else: [{"r", "restart", "r"}] ++ if(m.bridge, do: [{"x", "stop", "x"}], else: [])
+    mouse = {"m", if(m.mouse, do: "mouse off", else: "mouse on"), "m"}
+
+    Enum.reduce(own ++ manage ++ [mouse, {"q", "quit", "q"}], [[]], fn b, [line | done] ->
+      b = button(b)
+      if line != [] and width(line) + width(b) > w, do: [b, line | done], else: [line ++ b | done]
+    end)
+    |> Enum.reverse()
   end
+
+  defp press(key), do: %{click: {:key, key}}
+  defp button({key, "", does}), do: on([{" " <> key, [:text, :bold]}], press(does))
+  defp button({key, label, does}), do: on([{" " <> key, [:text, :bold]}, {" #{label} ", :muted}], press(does))
+  # A button in the middle of a screen, where there is room to say it in full.
+  defp big(label, does), do: on([{"[ #{label} ]", [:orange, :bold]}], press(does))
 
   # Screens
 
   defp screen(%{status: :starting} = m, _w, _h), do: [[], [{spin(m), :amber}, {" Starting the bridge…", :soft}]]
 
   defp screen(%{status: :old}, w, _h),
-    do: [[] | para("The bridge that is running is from before this app. Press r to restart it. Your phones stay signed in.", w, :soft)]
+    do: [[] | para("The bridge that is running is from before this app. Press r to restart it. Your phones stay signed in.", w, :soft)] ++ [[], big("restart the bridge", "r")]
 
   defp screen(%{bridge: nil} = m, w, _h) do
     [[]] ++ if(m.problem, do: para("▲ " <> m.problem, w, :red) ++ [[]], else: []) ++
-      para("The bridge is stopped, so phones can’t reach this computer. Press enter to start it.", w, :soft)
+      para("The bridge is stopped, so phones can’t reach this computer. Press enter to start it.", w, :soft) ++ [[], big("start the bridge", :enter)]
   end
 
   defp screen(%{tab: :activity} = m, w, h) when w >= 92 do
     left = 40
-    side = sessions(m, left, max(4, h - 12)) ++ [[]] ++ decisions(m, left, 10)
+    side = sessions(m, left, max(4, h - 12)) ++ [[]] ++ decisions(m, left, max(4, min(10, h - 5)))
     main = session(m, w - left - 3, h)
     beside(side, main, left, h)
   end
@@ -100,7 +128,7 @@ defmodule TinyAxe.TUI.View do
 
     cond do
       size + 34 <= w and length(qr) <= h ->
-        side = para("In Tiny Axe on your phone, scan this, or press c and paste the code.", w - size - 4, :soft) ++ [[]] ++
+        side = para("In Tiny Axe on your phone, scan this, or press c and paste the code.", w - size - 4, :soft) ++ [[], big("copy code", "c"), []] ++
           para("Keep it private: anyone with it can run commands on this computer.", w - size - 4, :amber) ++ [[]] ++ phones(m, w - size - 4)
         beside(Enum.map(qr, &[{&1, :qr}]), side, size, h, " ")
 
@@ -122,18 +150,18 @@ defmodule TinyAxe.TUI.View do
         ready = p["signedIn"] == true
         line = [{if(ready, do: " ● ", else: " ○ "), if(ready, do: :green, else: :faint)}, {String.pad_trailing(id, 9), [@colors[id], :bold]},
                 {to_string(p["detail"]), if(ready, do: :soft, else: :amber)}]
-        [pick(line, w, i == m.at.agents)] ++ if(ready, do: [], else: [[{"   $ " <> command, :muted}]]) ++ [[]]
+        [row(line, w, i == m.at.agents, {:pick, :agents, i})] ++ if(ready, do: [], else: [on([{"   $ " <> command, :muted}], %{click: {:enter, :agents, i}})]) ++ [[]]
       end
 
-    Enum.concat(rows) ++ para("Each agent runs on your own plan, signed in through its own app. Tiny Axe never sees your sign-in. Enter runs the command shown, then comes back here.", w, :muted)
+    Enum.concat(rows) ++ para("Each agent runs on your own plan, signed in through its own app. Tiny Axe never sees your sign-in. Enter, or a click on the command, runs it, then comes back here.", w, :muted)
   end
 
   defp screen(%{tab: :folders, place: %{} = place} = m, w, h) do
-    top = [[{"choose a folder  ", :muted}, {clean(place["path"]), [:orange, :bold]}], []]
+    top = [[{"choose a folder  ", :muted}, {clean(place["path"]), [:orange, :bold]}] ++ if(place["up"], do: ["  " | on([{" ← up ", :soft}], press(:left))], else: []), []]
 
     rows =
       for {f, i} <- Enum.with_index(place["folders"]),
-          do: pick([{" ▸ ", if(f["project"], do: :orange, else: :faint)}, {clean(f["name"]), :text}, {if(f["project"], do: "  project", else: ""), :muted}], w, i == m.at.place)
+          do: row([{" ▸ ", if(f["project"], do: :orange, else: :faint)}, {clean(f["name"]), :text}, {if(f["project"], do: "  project", else: ""), :muted}], w, i == m.at.place, {:enter, :place, i})
 
     top ++ if(rows == [], do: [[{" No folders in here.", :muted}]], else: window(rows, m.at.place, h - 2))
   end
@@ -144,12 +172,14 @@ defmodule TinyAxe.TUI.View do
     rows =
       for {f, i} <- Enum.with_index(m.folders) do
         {how, color} = if f["ask"] == false, do: {"full access", :orange}, else: {"asks first ", :muted}
-        pick([{" ▸ ", color}, {how <> "  ", color}, {clean(f["name"]), [:text, :bold]}, {"  " <> clean(f["path"]), :muted}], w, i == m.at.folders)
+        # The access is a switch; the rest of the row picks it, for the buttons below.
+        switch = on([{" ▸ ", color}, {how <> " ", color}], %{click: {:enter, :folders, i}})
+        row(switch ++ [" ", {clean(f["name"]), [:text, :bold]}, {"  " <> clean(f["path"]), :muted}], w, i == m.at.folders, {:pick, :folders, i})
       end
 
     start = if m.start, do: [[{"New sessions start in ", :muted}, {clean(m.start["path"]), :blue}], []], else: []
     about = [[]] ++ para("Phones can start agents in these folders, and choose others in your home folder. Full access: agents run any command without asking. Asks first: each edit and command waits for your OK on the phone.", w, :muted)
-    list = if rows == [], do: [[{"No folders yet. Press a to add one, or choose one on the phone.", :soft}]], else: window(rows, m.at.folders, max(1, h - length(about) - length(start)))
+    list = if rows == [], do: para("No folders yet. Press a to add one, or choose one on the phone.", w, :soft) ++ [[], big("add a folder", "a")], else: window(rows, m.at.folders, max(1, h - length(about) - length(start)))
     start ++ list ++ about
   end
 
@@ -168,10 +198,10 @@ defmodule TinyAxe.TUI.View do
         # Sessions from every folder share this list, so each says where it works.
         folder = if s["folder"], do: clip(clean(s["folder"]), div(w, 3)) <> "  ", else: ""
         title = clip(clean(s["title"]) |> String.replace("\n", " "), w - 4 - width(age) - width(folder))
-        pick(fit([{" #{glyph} ", color}, {folder, :blue}, {title, if(s["state"] == "idle", do: :soft, else: :text)}], w - width(age) - 1) ++ [{age <> " ", :muted}], w, s == now)
+        row(fit([{" #{glyph} ", color}, {folder, :blue}, {title, if(s["state"] == "idle", do: :soft, else: :text)}], w - width(age) - 1) ++ [{age <> " ", :muted}], w, s == now, {:watch, s["id"]})
       end
 
-    [label("sessions · #{length(rows)}", w) | window(rows, at, h - 1)]
+    [label("sessions · #{length(rows)}", w) | window(rows, at, h - 1)] |> wheel(w, :list)
   end
 
   defp look(_m, %{"waiting" => true}), do: {"▲", :amber}
@@ -199,9 +229,18 @@ defmodule TinyAxe.TUI.View do
       end
 
     used = Enum.map([head, prompt, steps, error, asking], &length/1) |> Enum.sum()
-    # The end of the reply is what's new, so that is the part that stays in view.
+    # The end of the reply is what's new, so that is the part that stays in view until you scroll.
     answer = if s["answer"] in [nil, ""], do: [], else: [[] | para(s["answer"], w, :soft)]
-    head ++ prompt ++ steps ++ Enum.take(answer, -max(0, h - used)) ++ error ++ asking
+    room = max(0, h - used)
+    max = max(0, length(answer) - room)
+    top = min(m.scroll.reply || max, max)
+    page = max(1, room - 2)
+
+    more = fn glyph, text, to -> on([{glyph <> " " <> text, :orange}], %{click: {:scroll, :reply, to}}) end
+    head = if top > 0 and room > 2, do: List.replace_at(head, 2, more.("↑", "earlier", max(0, top - page))), else: head
+    shown = Enum.slice(answer, top, room)
+    shown = if top < max and room > 2, do: List.replace_at(shown, -1, more.("↓", "latest", nil)), else: shown
+    wheel(head ++ prompt ++ steps ++ shown ++ error ++ asking, w, {:reply, top, max}, h)
   end
 
   defp state(%{"approval" => %{}}), do: "waiting"
@@ -211,8 +250,11 @@ defmodule TinyAxe.TUI.View do
   defp decisions(%{audit: []}, w, _h), do: [label("approvals", w), [{"Nothing yet.", :muted}]]
 
   defp decisions(m, w, h) do
+    max = max(0, length(m.audit) - (h - 1))
+    top = min(m.scroll.audit, max)
+
     rows =
-      for a <- Enum.take(m.audit, h - 1) do
+      for a <- Enum.slice(m.audit, top, h - 1) do
         {glyph, color} = cond do
           !a["allowed"] -> {"✕", :red}
           a["auto"] -> {"›", :faint}
@@ -224,7 +266,7 @@ defmodule TinyAxe.TUI.View do
         fit([{" #{glyph} ", color}, {clip(text, w - 5 - width(age)), :soft}], w - width(age) - 1) ++ [{age <> " ", :muted}]
       end
 
-    [label("approvals  ✓ you  › full access", w) | rows]
+    wheel([label("approvals  ✓ you  › full access", w) | rows], w, {:audit, top, max})
   end
 
   defp phones(%{phones: []} = m, w), do: [label("phones", w), [{spin(m), :amber}, {" Waiting for a phone…", :muted}]]
@@ -236,8 +278,16 @@ defmodule TinyAxe.TUI.View do
 
   defp para(text, w, style), do: text |> wrap(w) |> Enum.map(&[{&1, style}])
   defp hang([first | rest], mark, style), do: [[{mark, style} | first] | Enum.map(rest, &["  " | &1])]
-  defp pick(line, w, true), do: line |> fit(w) |> all(:selected)
-  defp pick(line, _w, false), do: line
+
+  # A row of a list: all of its width can be clicked.
+  defp row(line, w, picked, click) do
+    line = line |> fit(w) |> on(%{click: click})
+    if picked, do: all(line, :selected), else: line
+  end
+
+  # What the wheel moves over these lines, and over the empty ones up to `h`.
+  defp wheel(lines, w, target, h \\ 0),
+    do: for(line <- lines ++ List.duplicate([], max(0, h - length(lines))), do: line |> fit(w) |> on(%{wheel: target}))
 
   # The part of a long list around the picked row.
   defp window(rows, at, h) do

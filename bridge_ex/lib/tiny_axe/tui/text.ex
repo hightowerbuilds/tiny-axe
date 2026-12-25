@@ -1,13 +1,14 @@
 defmodule TinyAxe.TUI.Text do
   @moduledoc """
   Styled terminal text. A line is a list of pieces, each a string or `{string, style}`; a style
-  is an atom from `@styles` or a list of them. Everything is measured in terminal columns.
+  is an atom from `@styles` or a list of them. A piece can also say what the mouse does there:
+  `{string, style, %{click: action, wheel: target}}`. Everything is measured in terminal columns.
   """
 
   # 256-color codes, which every common terminal has. The orange is the phone app's.
   @styles %{orange: "38;5;202", green: "38;5;114", amber: "38;5;179", red: "38;5;203", blue: "38;5;110",
             text: "38;5;254", soft: "38;5;250", muted: "38;5;245", faint: "38;5;240", bold: "1",
-            selected: "48;5;237", qr: "38;5;16;48;5;231"}
+            selected: "48;5;237", hover: "48;5;239", qr: "38;5;16;48;5;231"}
 
   @doc "Makes text from agents safe to print: no escape codes, control characters or direction tricks."
   def clean(text) do
@@ -90,24 +91,44 @@ defmodule TinyAxe.TUI.Text do
   def fit(line, width) do
     {pieces, left} =
       Enum.reduce(line, {[], width}, fn p, {done, left} ->
-        {text, style} = piece(p)
+        {text, style, on} = piece(p)
         text = clip(text, left)
-        {[{text, style} | done], left - width(text)}
+        {[{text, style, on} | done], left - width(text)}
       end)
 
     Enum.reverse(if left > 0, do: [{String.duplicate(" ", left), []} | pieces], else: pieces)
   end
 
   @doc "Adds a style, such as `:selected`, to every piece of a line."
-  def all(line, style), do: Enum.map(line, fn p -> {text, own} = piece(p); {text, List.wrap(own) ++ [style]} end)
+  def all(line, style), do: Enum.map(line, fn p -> {text, own, on} = piece(p); {text, List.wrap(own) ++ [style], on} end)
+
+  @doc "Says what the mouse does on a line. Pieces that already say keep their own."
+  def on(line, does), do: Enum.map(line, fn p -> {text, style, own} = piece(p); {text, style, Map.merge(does, own)} end)
+
+  @doc "What the mouse does at column `x` of a line, counted from 0."
+  def at(line, x) do
+    Enum.reduce_while(line, x, fn p, left ->
+      {text, _, on} = piece(p)
+      if left < width(text), do: {:halt, on}, else: {:cont, left - width(text)}
+    end)
+    |> then(&if(is_map(&1), do: &1, else: %{}))
+  end
+
+  @doc "Lights up what a click at column `x` would press."
+  def hover(line, x) do
+    case at(line, x) do
+      %{click: click} -> Enum.map(line, fn p -> if match?({_, _, %{click: ^click}}, p), do: hd(all([p], :hover)), else: p end)
+      _ -> line
+    end
+  end
 
   @doc "A line as terminal codes."
   def paint(line) do
     Enum.map(line, fn p ->
       case piece(p) do
-        {"", _} -> ""
-        {text, []} -> text
-        {text, style} -> ["\e[", style |> List.wrap() |> Enum.map_join(";", &Map.fetch!(@styles, &1)), "m", text, "\e[0m"]
+        {"", _, _} -> ""
+        {text, [], _} -> text
+        {text, style, _} -> ["\e[", style |> List.wrap() |> Enum.map_join(";", &Map.fetch!(@styles, &1)), "m", text, "\e[0m"]
       end
     end)
   end
@@ -115,6 +136,7 @@ defmodule TinyAxe.TUI.Text do
   @doc "A line without its styles, for tests."
   def plain(line), do: Enum.map_join(line, &elem(piece(&1), 0))
 
-  defp piece({text, style}), do: {text, style}
-  defp piece(text) when is_binary(text), do: {text, []}
+  defp piece({_, _, _} = piece), do: piece
+  defp piece({text, style}), do: {text, style, %{}}
+  defp piece(text) when is_binary(text), do: {text, [], %{}}
 end

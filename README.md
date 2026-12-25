@@ -109,7 +109,11 @@ background, or connects to the one already running, and has four screens:
 | **agents** | Which agents are installed and signed in. Enter runs the agent's own sign-in or installer, then comes back. |
 | **folders** | Where agents may work. Add or remove a folder, switch between full access and asking first, and press `s` to choose where new sessions start. |
 
-Move with the arrow keys, Tab or 1 to 4. `r` restarts the bridge, `x` stops it and `q` quits.
+Everything works with the mouse: click tabs, sessions, folders, agents and the buttons along the
+bottom, and use the wheel to move through lists, a long reply and the approvals. The keys do the
+same: the arrow keys, Tab or 1 to 4 to move, Page Up and Page Down for the reply, `r` to restart the
+bridge, `x` to stop it and `q` to quit. `m` turns the mouse off, so you can select text in the window,
+and on again.
 
 One window oversees the whole computer: every session in every folder. Run `tiny-axe-tui` again
 somewhere else and it doesn't open a second one; it hands that folder to the open window and says
