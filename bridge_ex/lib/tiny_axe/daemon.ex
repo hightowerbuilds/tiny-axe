@@ -4,7 +4,7 @@ defmodule TinyAxe.Daemon do
   its process id and address; the terminal app reads it to find, start, stop and restart the
   bridge, which keeps running when the app or its terminal closes.
   """
-  alias TinyAxe.{CLI, Client, Identity}
+  alias TinyAxe.{CLI, Client, Identity, Login}
 
   @quiet "The bridge didn’t start. See ~/.tiny-axe/bridge.log."
 
@@ -28,11 +28,11 @@ defmodule TinyAxe.Daemon do
 
   @doc """
   Like `find/0`, but a bridge that is running and doesn't answer gets a while to move to this
-  computer's new address (`TinyAxe.Network`).
+  computer's new address (`TinyAxe.Network`), and one that crashed until systemd has it back.
   """
   def again(tries \\ 20) do
     case find() do
-      nil -> if tries > 0 and running?(), do: (Process.sleep(1_000); again(tries - 1))
+      nil -> if tries > 0 and (running?() or Login.service_up?()), do: (Process.sleep(1_000); again(tries - 1))
       bridge -> bridge
     end
   end
@@ -66,11 +66,22 @@ defmodule TinyAxe.Daemon do
       File.write!(log(), "")
       File.chmod(log(), 0o600)
 
-      # nohup and its own process group: closing this terminal doesn't end it.
-      command = ~s(nohup elixir --erl +Bd -S mix tiny_axe.bridge --background "$@" >> "$TINY_AXE_LOG" 2>&1 < /dev/null &)
-      System.cmd("sh", ["-c", command, "sh" | args], env: [{"TINY_AXE_LOG", log()}])
-      wait(100)
+      if Login.service?(), do: service(args), else: background(args)
     end
+  end
+
+  # nohup and its own process group: closing this terminal doesn't end it.
+  defp background(args) do
+    command = ~s(nohup elixir --erl +Bd -S mix tiny_axe.bridge --background "$@" >> "$TINY_AXE_LOG" 2>&1 < /dev/null &)
+    System.cmd("sh", ["-c", command, "sh" | args], env: [{"TINY_AXE_LOG", log()}])
+    wait(100)
+  end
+
+  # systemd runs one fixed command, so a new code is made here first.
+  defp service(args) do
+    if "--new-code" in args, do: Identity.bridge_key(true)
+    Login.refresh()
+    if Login.start_service() == :ok, do: wait(100), else: background([])
   end
 
   defp wait(0), do: {:error, problem()}

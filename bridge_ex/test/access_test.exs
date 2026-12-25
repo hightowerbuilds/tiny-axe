@@ -230,7 +230,7 @@ defmodule TinyAxe.AccessTest do
         relay.(relay)
       end)
 
-    assert_receive {:config, config}
+    assert_receive {:config, config}, 5_000
     %{"mcpServers" => %{"tinyaxe" => server}} = config |> File.read!() |> JSON.decode!()
     assert File.stat!(config).mode |> Bitwise.band(0o777) == 0o600
 

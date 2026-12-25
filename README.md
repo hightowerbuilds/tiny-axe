@@ -1,6 +1,6 @@
 # Tiny Axe
 
-<img src="assets/icon.png" width="104" alt="Tiny Axe with an orange blade and green handle on brushed silver" />
+<img src="assets/icon.png" width="104" alt="Tiny Axe drawn in characters, with a green head and an orange handle" />
 
 Tiny Axe is an Expo SDK 58 and React Native iPhone app for running coding
 agents from your phone. It works like a small terminal multiplexer: a dark
@@ -77,18 +77,26 @@ Tiny Axe relays every session through a computer you own, running macOS or
 Linux. The agents run there with that computer's own sign-ins, so your
 Claude, Codex and Gemini subscriptions stay with their official apps.
 
-On each computer, install Node 22.18+,
-[Elixir](https://elixir-lang.org/install.html) 1.19+ and the agents you use:
-[Claude Code](https://code.claude.com/docs/en/setup),
-[Codex](https://github.com/openai/codex) or
-[Antigravity CLI](https://antigravity.google/docs/install) (`agy`, Google's
-replacement for Gemini CLI). Sign each one in on the computer, clone Tiny Axe,
-then:
+On each computer, Mac or Linux, run this once. Run it again to update.
 
 ```sh
-npm ci
-npm run tui
+curl -fsSL https://raw.githubusercontent.com/hightowerbuilds/tiny-axe/main/install.sh | sh
+tiny-axe-tui
 ```
+
+It installs for you alone, without `sudo`, in `~/.local/share/tiny-axe`. On Linux it brings its own
+Erlang, Elixir and Node where the computer has none that are recent enough; on a Mac, run
+`brew install elixir node` first. Then install and sign in to the agents you use from the **agents**
+screen: [Claude Code](https://code.claude.com/docs/en/setup),
+[Codex](https://github.com/openai/codex) or
+[Antigravity CLI](https://antigravity.google/docs/install) (`agy`, Google's replacement for Gemini
+CLI).
+
+**On Omarchy and other Arch systems**, run `sudo pacman -S openssl-3` first if the installer asks for
+it. Omarchy's firewall is on, so also run `sudo ufw allow 8787/tcp`, or the phone can't
+reach the computer at home. Checked on Arch, Ubuntu 22.04 and 24.04, Debian 12 and Fedora.
+
+To work on Tiny Axe itself, clone it, then run `npm ci` and `npm run tui`.
 
 The bridge is written in Elixir (`bridge_ex/`), so a crash in one session
 restarts just that session. [docs/bridge.md](docs/bridge.md) explains how it is
@@ -120,7 +128,8 @@ somewhere else and it doesn't open a second one; it hands that folder to the ope
 which window that is. `tiny-axe-tui --here` moves it to the window you are in.
 
 Quitting leaves the bridge running, so phones stay connected. After the computer restarts, open
-Tiny Axe once to start it again, or press `l` once to have it start whenever you log in (on a Mac).
+Tiny Axe once to start it again, or press `l` once to have it start by itself: when you log in to a
+Mac, or when a Linux computer starts, where it also comes back after a crash.
 If your network gives the computer a new address, the bridge moves to it and the phone finds it by the
 computer's name (such as `studio.local`), with no new code to scan. That needs both on the same network.
 Prompting happens only on the phone.
@@ -153,7 +162,9 @@ VPN such as [Tailscale](https://tailscale.com/kb/1015/100.x-addresses), set
 `TINY_AXE_PORT` changes the port and `TINY_AXE_NAME` the name the phone shows.
 Keep the bridge itself off the public internet. To use it away from home, a small relay in
 `relay/` passes the sealed messages between the phone and the computer without being able to
-read them; see [docs/bridge.md](docs/bridge.md#away-from-home).
+read them; see [docs/bridge.md](docs/bridge.md#away-from-home). The relay only lets in computers on its
+list: a new one shows a `relay/allow …` command on its phone screen to run on the computer that set
+the relay up.
 The computer has to be awake: on a Mac, press `k` on the phone screen of `tiny-axe-tui` to keep it
 awake while it is plugged in.
 

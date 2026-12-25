@@ -280,10 +280,12 @@ defmodule TinyAxe.TUI.View do
       case relay["state"] do
         "ready" -> {"●", :green, "ready"}
         "connecting" -> {spin(m), :amber, "connecting…"}
+        "refused" -> {"▲", :amber, "not let in by the relay yet"}
         _ -> {"○", :faint, "off"}
       end
 
     phones(%{m | relay: nil}, w) ++ [[], label("away from home", w), on([{" #{mark} ", color}, {say, :text}], press("w"))] ++
+      if(relay["state"] == "refused", do: para("On the computer that set the relay up, in the Tiny Axe folder: relay/allow #{relay["mailbox"]}", w, :muted), else: []) ++
       if(m.awake == nil, do: [], else: [on([{if(m.awake, do: " ● ", else: " ○ "), if(m.awake, do: :green, else: :faint)}, {if(m.awake, do: "stays awake while plugged in", else: "may fall asleep"), :text}], press("k"))])
   end
 

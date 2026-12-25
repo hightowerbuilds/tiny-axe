@@ -92,6 +92,10 @@ found one running.
   `~/Library/LaunchAgents` runs Elixir, which waits for a network, starts the same background
   bridge and ends. It runs Elixir and not a script because macOS keeps scripts started at login
   out of the Desktop and Documents folders. Problems go to `~/.tiny-axe/login.log`.
+  On Linux the same switch is a systemd service for your user, which runs the bridge itself: from when
+  the computer starts, and again after a crash. While it is on, the app starts the bridge through it.
+- **`install.sh`** sets up a new computer without sudo. On Linux it brings Erlang, Elixir and Node into
+  `~/.local/share/tiny-axe/runtime` where needed, each checked against its publisher's checksum.
 - **`TinyAxe.TUI`** is the loop. `TUI.Model` turns keys and news into a new model and a list of
   things to do, and `TUI.View` turns the model into lines; both are pure, so the tests press keys
   and read screens without a terminal. No libraries. Each piece of a line carries what a click or
@@ -359,7 +363,8 @@ At home the phone talks straight to the bridge. Away, both connect out to a smal
   token. The phone can work out the name, but the name alone can't take the bridge's place, and
   neither gives the key away. A replayed message is refused by the bridge, as at home.
 - **Limits** (`TinyAxeRelay.Limits`) are per address, per mailbox and per bridge. `RELAY_ALLOW` can
-  list the only mailboxes that may connect.
+  list the only mailboxes that may connect. `relay/allow <mailbox>` adds one; a computer that isn't on
+  the list shows that command, with its mailbox, on its phone screen.
 
 `TINY_AXE_RELAY` names another relay, or none when empty. Mailboxes live in the relay's memory, so it
 must run as exactly one machine: `cd relay && fly deploy --ha=false`. Tests: `cd relay && mix test`,

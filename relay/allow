@@ -1,0 +1,15 @@
+#!/bin/sh
+# Lets another computer use your relay: relay/allow <mailbox>. The computer shows its mailbox on the
+# phone screen of tiny-axe-tui. Needs the Fly.io sign-in that deployed the relay, and restarts the
+# relay, so phones away from home lose it for a few seconds. A mailbox's name isn't a secret key.
+set -eu
+app=${RELAY_APP:-tiny-axe-relay}
+new=${1:-}
+printf '%s' "$new" | grep -Eq '^[a-f0-9]{64}$' || { echo "Usage: relay/allow <mailbox>, the 64 characters shown on the other computer." >&2; exit 1; }
+fly=$(command -v fly || command -v flyctl) || { echo "Install and sign in to fly first: https://fly.io/docs/flyctl/install/" >&2; exit 1; }
+now=$("$fly" ssh console -q -a "$app" -C 'printenv RELAY_ALLOW' </dev/null | tr -d '\r\n ')
+# Replacing a list that couldn't be read would lock the other computers out.
+printf '%s' "$now" | grep -Eq '^[a-f0-9]{64}(,[a-f0-9]{64})*$' || { echo "Couldn’t read the relay’s list, so nothing was changed." >&2; exit 1; }
+case ",$now," in *",$new,"*) echo "That computer is already let in."; exit 0 ;; esac
+"$fly" secrets set -a "$app" "RELAY_ALLOW=$now,$new"
+echo "Done. That computer connects within half a minute."

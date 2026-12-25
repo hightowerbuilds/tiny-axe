@@ -61,6 +61,22 @@ jobs:
       - run: npm test
       - run: npm run bundle:ios
 
+  # What a new Linux computer goes through, with no Elixir of its own.
+  install:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: cat install.sh | TINY_AXE_REPO="$GITHUB_WORKSPACE" sh
+      - run: |
+          share="$HOME/.local/share/tiny-axe"
+          export PATH="$share/runtime/otp/bin:$share/runtime/elixir/bin:$PATH" TINY_AXE_FAKE=1 TINY_AXE_RELAY=
+          test -x "$HOME/.local/bin/tiny-axe-tui"
+          cd "$share/app/bridge_ex"
+          mix run --no-start -e '{:ok, _} = Application.ensure_all_started(:inets); {:ok, b} = TinyAxe.Daemon.start(); :ok = TinyAxe.Daemon.stop(b)'
+
   # The phone's screens in a browser, against the real bridge and relay with stand-in agents.
   screens:
     runs-on: ubuntu-latest

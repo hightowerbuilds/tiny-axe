@@ -56,14 +56,24 @@ if where=$(open_window); then
   fi
 fi
 
+# What install.sh brought along, where this computer had no Elixir or Node of its own.
+runtime="$HOME/.local/share/tiny-axe/runtime"
+[ -d "$runtime/elixir" ] && PATH="$runtime/otp/bin:$runtime/elixir/bin:$PATH"
+[ -d "$runtime/node" ] && PATH="$PATH:$runtime/node/bin"
+export PATH
+# The screen is drawn in Unicode, and some Linux terminals over SSH don't say they can show it.
+case ${LC_ALL:-${LC_CTYPE:-${LANG:-}}} in *[Uu][Tt][Ff]*) ;; *) export LC_ALL=C.UTF-8 ;; esac
+
 if ! command -v mix >/dev/null 2>&1; then
-  echo "Tiny Axe needs Elixir 1.19 or later. On a Mac: brew install elixir" >&2
+  echo "Tiny Axe needs Elixir 1.19 or later. On a Mac: brew install elixir. On Linux, run install.sh in the Tiny Axe folder." >&2
   exit 1
 fi
 if ! [ -t 0 ] || ! [ -t 1 ]; then
   echo "Run tiny-axe-tui in a terminal window." >&2
   exit 1
 fi
+# Without these a first run would stop to ask, out of sight.
+[ -d deps ] || { mix local.hex --force --if-missing && mix local.rebar --force --if-missing; } >/dev/null 2>&1
 { mix deps.get && mix compile; } >/dev/null 2>&1 || { mix deps.get && mix compile || exit 1; }
 
 # Claimed in one step, so two started together can't both open.

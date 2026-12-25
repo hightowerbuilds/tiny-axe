@@ -196,14 +196,36 @@ defmodule TinyAxe.CLI do
   @doc "This computer's private address, or nil."
   def local_ip do
     {:ok, ifaces} = :inet.getifaddrs()
-    ifaces = Enum.map(ifaces, fn {name, opts} -> {List.to_string(name), opts} end)
+    choose(Enum.map(ifaces, fn {name, opts} -> {List.to_string(name), opts} end), route())
+  end
+
+  # Networks made by programs on this computer (Docker, virtual machines, VPNs). No phone is on them.
+  @virtual ~r/^(docker|br-|veth|virbr|vnet|vmnet|vboxnet|lxc|lxd|podman|cni|flannel|cali|tun|tap|wg|tailscale|zt|utun|bridge)/
+
+  @doc false
+  # `route` is the address this computer uses to reach the internet. On Linux, where networks have
+  # all sorts of names, it tells which one is the real one.
+  def choose(ifaces, route) do
+    ifaces = Enum.reject(ifaces, fn {name, _} -> name =~ @virtual end)
     {first, rest} = Enum.split_with(ifaces, fn {name, _} -> name in @preferred end)
     first = Enum.sort_by(first, fn {name, _} -> Enum.find_index(@preferred, &(&1 == name)) end)
 
     (first ++ rest)
     |> Enum.reject(fn {_, opts} -> :loopback in Keyword.get(opts, :flags, []) end)
     |> Enum.flat_map(fn {_, opts} -> for {:addr, {_, _, _, _} = a} <- opts, do: :inet.ntoa(a) |> List.to_string() end)
-    |> Enum.find(&(Protocol.local_address?(&1) and not String.starts_with?(&1, "100.")))
+    |> Enum.filter(&(Protocol.local_address?(&1) and not String.starts_with?(&1, "100.")))
+    |> then(&if(route in &1, do: route, else: List.first(&1)))
+  end
+
+  # Nothing is sent: choosing where a packet would go is enough to learn the address.
+  defp route do
+    with {:unix, :linux} <- :os.type(), {:ok, socket} <- :gen_udp.open(0, [:inet]) do
+      found = with :ok <- :gen_udp.connect(socket, {1, 1, 1, 1}, 53), {:ok, {ip, _}} <- :inet.sockname(socket), do: ip |> :inet.ntoa() |> to_string()
+      :gen_udp.close(socket)
+      if is_binary(found), do: found
+    else
+      _ -> nil
+    end
   end
 
   defp hostname do

@@ -179,7 +179,7 @@ defmodule TinyAxe.Router do
     %{kind: "activity", host: ctx.host, sessions: summaries(ctx, list), phones: TinyAxe.Limiter.phones(ctx.limiter),
       audit: TinyAxe.Store.recent_audit(ctx.store, 30)}
     |> maybe(:session, if(is_pid(pid), do: activity(ctx, safe(fn -> Session.peek(pid) end))))
-    |> maybe(:relay, with(%{} = relay <- TinyAxe.Relay.about(ctx.name), do: Map.take(relay, [:on, :state])))
+    |> maybe(:relay, with(%{} = relay <- TinyAxe.Relay.about(ctx.name), do: Map.take(relay, [:on, :state, :mailbox])))
     |> maybe(:awake, TinyAxe.Awake.on?(ctx.name))
   end
 

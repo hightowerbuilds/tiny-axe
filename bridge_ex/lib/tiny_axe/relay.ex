@@ -22,7 +22,7 @@ defmodule TinyAxe.Relay do
   @doc "The relay's address, or nil where there is none."
   def url, do: with("" <- System.get_env("TINY_AXE_RELAY", @hosted || ""), do: nil)
 
-  @doc "What screens show: `%{on, state, url}`, where `state` is off, connecting or ready. Nil without a relay."
+  @doc "What screens show: `%{on, state, url}`, where `state` is off, connecting, ready or refused. A relay that lets in only computers it was told about refuses others; `mailbox` is then what to tell it. Nil without a relay."
   def about(bridge), do: :persistent_term.get({__MODULE__, bridge}, nil)
 
   @doc "The address phones use while this is on, or nil."
@@ -105,7 +105,7 @@ defmodule TinyAxe.Relay do
   defp part({:headers, ref, headers}, %{ref: ref, conn: conn} = s) when conn != nil do
     case Mint.WebSocket.new(conn, ref, s.status, headers) do
       {:ok, conn, ws} -> tell(%{s | conn: conn, ws: ws, wait: 1_000}, :ready)
-      {:error, conn, _} -> lost(%{s | conn: conn})
+      {:error, conn, _} -> lost(%{s | conn: conn}, if(s.status == 403, do: :refused, else: :connecting))
     end
   end
 
@@ -150,9 +150,10 @@ defmodule TinyAxe.Relay do
   end
 
   # Tries again after a wait that doubles each time, up to half a minute.
-  defp lost(s) do
+  defp lost(s, state \\ :connecting) do
     s = drop(s)
-    %{s | wait: min(s.wait * 2, @slowest)} |> tell(:connecting) |> later(s.wait)
+    # Refused, it keeps asking, and says so until it is let in.
+    %{s | wait: min(s.wait * 2, @slowest)} |> tell(state) |> later(s.wait)
   end
 
   defp drop(s) do
@@ -169,6 +170,7 @@ defmodule TinyAxe.Relay do
 
   defp tell(s, state) do
     about = %{on: s.on, state: if(s.on, do: state, else: :off), url: s.url}
+    about = if about.state == :refused, do: Map.put(about, :mailbox, mailbox(s.ctx.key)), else: about
     if about != about(s.bridge), do: :persistent_term.put({__MODULE__, s.bridge}, about)
     s
   end

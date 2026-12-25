@@ -113,4 +113,14 @@ defmodule TinyAxe.RelayTest do
     until(fn -> ask.(%{kind: "session", thread: "long", after: 200})["state"] == "done" end)
     assert %{"turns" => [%{"answer" => "allowed: true"}], "last" => 201} = ask.(%{kind: "session", thread: "long", after: 200})
   end
+
+  test "a relay that keeps a list refuses others, and the bridge shows the name to add" do
+    n = System.unique_integer([:positive])
+    [key, relay, bridge] = [:crypto.strong_rand_bytes(32) |> Base.encode16(case: :lower), Module.concat(__MODULE__, "L#{n}"), Module.concat(__MODULE__, "LB#{n}")]
+    start_supervised!({TinyAxeRelay, name: relay, allow: [String.duplicate("a", 64)]}, id: :listed)
+    start_supervised!({Bridge, name: bridge, key: key, host: "Linux", agents: %{}, providers: fn -> [] end}, id: :outsider)
+    {:ok, _} = Bridge.reach_out(bridge, "http://127.0.0.1:#{TinyAxeRelay.port(relay)}")
+    until(fn -> Relay.about(bridge).state == :refused end)
+    assert Relay.about(bridge).mailbox == Relay.mailbox(key)
+  end
 end

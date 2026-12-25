@@ -9,6 +9,8 @@ import { colors as c, fonts as f, vibrate } from './theme';
 import { decodePair } from './protocol';
 import { Button, Code } from './Term';
 
+const INSTALL = 'curl -fsSL https://raw.githubusercontent.com/hightowerbuilds/tiny-axe/main/install.sh | sh';
+
 type Props = {
   onAdd: (code: string, name: string) => Promise<void>;
   haptics: boolean;
@@ -63,12 +65,15 @@ export default function Pairing({ onAdd, haptics, first }: Props) {
   return (
     <View style={s.box}>
       {first ? <>
-        <Text style={s.body}>Agents run on your own computer (macOS or Linux) with your own subscriptions. In the Tiny Axe folder there, run:</Text>
-        <Code>npm run tui</Code>
+        <Text style={s.body}>Agents run on your own computer (macOS or Linux) with your own subscriptions. Install Tiny Axe there:</Text>
+        <Code>{INSTALL}</Code>
+        <Text style={s.body}>Then run:</Text>
+        <Code>tiny-axe-tui</Code>
         <Text style={s.body}>Stay on the same Wi-Fi or private VPN, then {camera ? 'scan the QR code or paste' : 'paste'} the code on its phone screen. You only do this once per computer.</Text>
-      </> : <Text style={s.body}>
-        On the other computer, run <Text style={s.strong}>npm run tui</Text>, open its <Text style={s.strong}>phone</Text> screen, then {camera ? 'scan or paste' : 'paste'} the code.
-      </Text>}
+      </> : <><Text style={s.body}>To add another Mac or Linux computer, install Tiny Axe there:</Text>
+        <Code>{INSTALL}</Code>
+        <Text style={s.body}>Then run <Text style={s.strong}>tiny-axe-tui</Text>, open its <Text style={s.strong}>phone</Text> screen, then {camera ? 'scan or paste' : 'paste'} the code.
+      </Text></>}
       {error ? <Text accessibilityLiveRegion="polite" style={[s.body, { color: c.red }]}>▲ {error}</Text> : null}
       {scanning && <View style={s.camera}>
         <CameraView style={StyleSheet.absoluteFill} facing="back" barcodeScannerSettings={{ barcodeTypes: ['qr'] }}

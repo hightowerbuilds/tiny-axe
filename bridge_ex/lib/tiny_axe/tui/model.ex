@@ -21,6 +21,11 @@ defmodule TinyAxe.TUI.Model do
     "gemini" => %{install: "curl -fsSL https://antigravity.google/cli/install.sh | bash", sign_in: "agy login"}
   }
 
+  # On Linux the system's npm folder usually needs sudo; this one is yours, and the bridge looks there.
+  defp install(id) do
+    if id == "codex" and :os.type() == {:unix, :linux}, do: "npm install -g --prefix ~/.local @openai/codex", else: @connect[id].install
+  end
+
   def tabs, do: @tabs
   def agents, do: @agents
 
@@ -40,7 +45,7 @@ defmodule TinyAxe.TUI.Model do
   def watched(m), do: Enum.find(m.sessions, &(&1["id"] == m.watching)) || List.first(m.sessions)
 
   def command(id, provider) do
-    if provider["installed"], do: {:sign_in, @connect[id].sign_in}, else: {:install, @connect[id].install}
+    if provider["installed"], do: {:sign_in, @connect[id].sign_in}, else: {:install, install(id)}
   end
 
   # The mouse. What is under it comes from the screen: see `TinyAxe.TUI.View`.
@@ -251,8 +256,8 @@ defmodule TinyAxe.TUI.Model do
     {%{m | place: nil, notice: how}, [{:ask, :folders, %{kind: "folders"}}]}
   end
 
-  def news(m, {:login, true}), do: {%{m | login: true, notice: "The bridge now starts when you log in to this Mac."}, []}
-  def news(m, {:login, false}), do: {%{m | login: false, notice: "The bridge no longer starts at login. The one running now stays on."}, []}
+  def news(m, {:login, true}), do: {%{m | login: true, notice: if(:os.type() == {:unix, :darwin}, do: "The bridge now starts when you log in to this Mac.", else: "The bridge now starts with this computer, and after its next restart (r) comes back by itself if it stops.")}, []}
+  def news(m, {:login, false}), do: {%{m | login: false, notice: "The bridge no longer starts by itself. The one running now stays on."}, []}
   def news(m, {:login, {:error, message}}), do: {%{m | notice: message}, []}
 
   def news(m, {:reply, _tag, {:error, message}}), do: {%{m | notice: message}, []}

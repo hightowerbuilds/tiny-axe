@@ -164,7 +164,7 @@ defmodule TinyAxe.TUITest do
     m = %{up() | login: false}
     assert {^m, [{:login, true}]} = click(m, "start at login: off")
     {on, []} = Model.news(m, {:login, true})
-    assert on.notice =~ "starts when you log in"
+    assert on.notice =~ "The bridge now starts"
     assert {_, [{:login, false}]} = click(%{on | notice: nil}, "start at login: on", 44, 20)
     assert {%{login: false, notice: "No"}, []} = Model.news(m, {:login, {:error, "No"}})
 
@@ -172,6 +172,33 @@ defmodule TinyAxe.TUITest do
     plist = TinyAxe.Login.plist()
     assert plist =~ "<string>#{System.find_executable("elixir")}</string>" and plist =~ "<key>PATH</key>"
     refute plist =~ "bridge-key"
+  end
+
+  test "on Linux it is a systemd service that comes back after a crash, and holds no code" do
+    unit = TinyAxe.Login.unit()
+    assert unit =~ ~s(ExecStart="#{System.find_executable("elixir")}" "--erl" "+Bd" "-S" "mix" "tiny_axe.bridge" "--background")
+    assert unit =~ "Restart=on-failure" and unit =~ ~s(Environment="PATH=) and unit =~ "WorkingDirectory=/"
+    refute unit =~ "bridge-key"
+  end
+
+  test "the address is one a phone can reach, not Docker's or a VPN's" do
+    card = fn name, ip -> {name, [flags: [:up], addr: ip]} end
+    linux = [{"lo", [flags: [:up, :loopback], addr: {127, 0, 0, 1}]}, card.("docker0", {172, 17, 0, 1}), card.("virbr0", {192, 168, 122, 1}),
+             card.("tun0", {10, 8, 0, 2}), card.("enp5s0", {10, 0, 0, 7}), card.("wlp3s0", {192, 168, 1, 20})]
+    assert TinyAxe.CLI.choose(linux, "192.168.1.20") == "192.168.1.20"
+    assert TinyAxe.CLI.choose(linux, "10.0.0.7") == "10.0.0.7"
+    # Through a VPN, or with no internet, the first real network has to do.
+    assert TinyAxe.CLI.choose(linux, "10.8.0.2") == "10.0.0.7"
+    assert TinyAxe.CLI.choose(linux, nil) == "10.0.0.7"
+    assert TinyAxe.CLI.choose([card.("docker0", {172, 17, 0, 1})], nil) == nil
+    assert TinyAxe.CLI.choose([card.("en5", {10, 0, 0, 9}), card.("en0", {192, 168, 1, 4})], nil) == "192.168.1.4"
+  end
+
+  test "a computer the relay doesn't let in yet says what to do" do
+    m = reply(up(:phone), :activity, %{"kind" => "activity", "sessions" => [], "audit" => [], "phones" => [],
+      "relay" => %{"on" => true, "state" => "refused", "mailbox" => String.duplicate("ab", 32)}})
+    assert screen(m) =~ "not let in by the relay yet"
+    assert screen(m) =~ "relay/allow"
   end
 
   test "the phone screen shows and switches away from home" do

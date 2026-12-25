@@ -111,7 +111,7 @@ test.use({ permissions: ['clipboard-read', 'clipboard-write'] });
 
 async function open(page: Page) {
   await page.goto('/');
-  await expect(page.getByText('npm run tui')).toBeVisible({ timeout: 60000 });
+  await expect(page.getByText('tiny-axe-tui', { exact: true })).toBeVisible({ timeout: 60000 });
   await expect(page.getByText(/demo/i)).toHaveCount(0);
   await pair(page);
   await expect(page.getByText('no sessions yet')).toBeVisible();
@@ -252,7 +252,7 @@ test('Claude works in a project folder and asks before each edit', async ({ page
   test.skip(!elixir, 'Only the Elixir bridge has project folders.');
   const studio = await startBridge(page, 'Test Studio', true);
   await page.goto('/');
-  await expect(page.getByText('npm run tui')).toBeVisible({ timeout: 60000 });
+  await expect(page.getByText('tiny-axe-tui', { exact: true })).toBeVisible({ timeout: 60000 });
   await pair(page, studio);
   await expect(page.getByText('▸ Test Studio')).toBeVisible();
   await page.getByRole('button', { name: 'New session' }).tap();
@@ -287,7 +287,7 @@ test('Codex asks before editing in a project folder too', async ({ page }) => {
   test.skip(!elixir, 'Only the Elixir bridge has project folders.');
   const studio = await startBridge(page, 'Test Studio', true);
   await page.goto('/');
-  await expect(page.getByText('npm run tui')).toBeVisible({ timeout: 60000 });
+  await expect(page.getByText('tiny-axe-tui', { exact: true })).toBeVisible({ timeout: 60000 });
   await pair(page, studio);
   await page.getByRole('button', { name: 'New session' }).tap();
   await page.getByRole('button', { name: 'Codex', exact: true }).tap();
@@ -450,7 +450,7 @@ test('a long chat opens at its end, and earlier messages load when asked for or 
 test('when the folders can’t be loaded it says so, and never starts a chat without one by itself', async ({ page }) => {
   test.skip(!elixir, 'Only the Elixir bridge has folders.');
   await page.goto('/');
-  await expect(page.getByText('npm run tui')).toBeVisible({ timeout: 60000 });
+  await expect(page.getByText('tiny-axe-tui', { exact: true })).toBeVisible({ timeout: 60000 });
   const code = await startBridge(page, 'Garden Mac', true);
   const [, , , port, key] = code.split(':');
   let lost = true;
@@ -543,7 +543,7 @@ test('when the computer gets a new address, the phone finds it by name and remem
   await page.route(url => url.hostname.endsWith('.local'), route => { byName++; return pass(route); });
 
   await page.goto('/');
-  await expect(page.getByText('npm run tui')).toBeVisible({ timeout: 60000 });
+  await expect(page.getByText('tiny-axe-tui', { exact: true })).toBeVisible({ timeout: 60000 });
   await pair(page, `tinyaxe:1:10.9.9.9:${port}:${key}`);
   await expect(page.getByText('● online')).toBeVisible();
   await page.getByRole('button', { name: 'New session' }).tap();
@@ -583,7 +583,7 @@ test('away from home, the phone works through the relay', async ({ page }) => {
   await page.route(relayUrl + '/**', route => { relayed++; return pass(route, route.request().url()); });
 
   await page.goto('/');
-  await expect(page.getByText('npm run tui')).toBeVisible({ timeout: 60000 });
+  await expect(page.getByText('tiny-axe-tui', { exact: true })).toBeVisible({ timeout: 60000 });
   await pair(page, `tinyaxe:1:10.9.9.9:${port}:${key}`);
   await expect(page.getByText('● online', { exact: true })).toBeVisible();
   expect(relayed).toBe(0);
