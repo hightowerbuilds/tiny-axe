@@ -8,6 +8,7 @@
   },
   "scripts": {
     "prepare:voice": "node scripts/prepare-voice.mjs",
+    "build:ascii": "node scripts/build-ascii.mjs",
     "prestart": "npm run prepare:voice",
     "preweb": "npm run prepare:voice",
     "pretest:ui": "npm run prepare:voice",
@@ -18,7 +19,7 @@
     "web": "expo start --web",
     "bridge": "node bridge/main.ts",
     "typecheck": "tsc --noEmit",
-    "test": "node --test tests/*.test.ts",
+    "test": "node scripts/build-ascii.mjs --check && node --test tests/*.test.ts",
     "test:ui": "playwright test",
     "bundle:ios": "expo export --platform ios --output-dir dist/ios"
   },
@@ -53,11 +54,13 @@
     "tweetnacl": "^1.0.3"
   },
   "devDependencies": {
+    "@chenglou/pretext": "^1.0.0",
     "@fugood/node-whisper-wasm": "1.2.0-rc.3",
     "@playwright/test": "^1.63.0",
     "@types/node": "^24.0.0",
     "@types/qrcode": "^1.5.5",
     "@types/react": "~19.3.0",
+    "esbuild": "^0.28.2",
     "typescript": "~6.0.3"
   }
 }

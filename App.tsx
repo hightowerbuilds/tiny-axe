@@ -13,6 +13,7 @@ import { DMSans_700Bold } from '@expo-google-fonts/dm-sans/700Bold';
 import { Fraunces_600SemiBold } from '@expo-google-fonts/fraunces/600SemiBold';
 import Joystick from './src/Joystick';
 import Connection from './src/Connection';
+import Thinking from './src/Thinking';
 import { colors as c, fonts as f, vibrate, type Feedback } from './src/theme';
 import { useDictation } from './src/useDictation';
 import { MAX_PROMPT, type Pair } from './src/protocol';
@@ -203,7 +204,8 @@ function Chat() {
             </View>)}
             {pending ? <View style={s.turn}>
               <Text style={s.prompt}>{pending}</Text>
-              <View style={s.author}><ActivityIndicator color={c.green} /><Text style={s.sub}>Thinking…</Text></View>
+              <View style={s.author}><Image source={icon} style={s.mini} /><Text style={s.sub}>Thinking…</Text></View>
+              <Thinking />
             </View> : null}
           </ScrollView>}
         </View>
