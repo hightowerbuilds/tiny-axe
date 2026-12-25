@@ -8,19 +8,6 @@ import { createBridge } from '../bridge/server.ts';
 import type { Respond } from '../bridge/claude.ts';
 import type { CheckProviders } from '../bridge/providers.ts';
 
-async function drag(page: Page, offsets: number[]) {
-  const rect = (await page.getByTestId('joystick').boundingBox())!;
-  const cdp = await page.context().newCDPSession(page);
-  const x = rect.x + rect.width / 2;
-  const y = rect.y + rect.height / 2;
-  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
-  for (const offset of offsets) {
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x + offset, y }] });
-  }
-  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-  await cdp.detach();
-}
-
 // A real bridge with fake agents. The page reaches it through a proxy, because the bridge
 // refuses any request that carries a browser Origin.
 let pairing = '';
@@ -87,7 +74,7 @@ async function record(page: Page, duration = 400) {
   await page.getByLabel('Talk', { exact: true }).tap();
   const stop = page.getByLabel('Stop', { exact: true });
   await expect(stop).toBeVisible();
-  await expect(page.getByText(/s left.*tap stop/)).toBeVisible();
+  await expect(page.getByText(/s left.*tap again to stop/)).toBeVisible();
   await expect(page.getByLabel('Send', { exact: true })).toBeDisabled();
   await expect(page.getByRole('textbox')).toHaveCount(0);
   await page.waitForTimeout(duration);
@@ -146,24 +133,19 @@ test.describe('voice controls', () => {
     await expect(page.getByText('Reply to Take 3.')).toBeVisible();
   });
 
-  test('a flick selects, a return cancels and only a second tap confirms', async ({ page }) => {
-    const draft = page.getByTestId('draft');
-    await record(page);
-    await expect(draft).toHaveText('Take 1.');
-    await drag(page, [14, 40, 2]);
-    await expect(page.getByText('Talk', { exact: true })).toBeVisible();
-    await drag(page, [-14, -36, -49]);
-    await expect(page.getByText('Confirm undo')).toBeVisible();
-    await expect(draft).toHaveText('Take 1.');
-    await page.getByTestId('joystick').tap();
-    await expect(page.getByLabel('Send', { exact: true })).toBeDisabled();
-    await record(page);
-    await expect(draft).toHaveText('Take 2.');
-    await drag(page, [12, 24, 48]);
-    await expect(page.getByText('Confirm send')).toBeVisible();
-    await expect(draft).toHaveText('Take 2.');
-    await page.getByTestId('joystick').tap();
-    await expect(page.getByText('Reply to Take 2.')).toBeVisible();
+  test('one mic button starts and stops recording, with no joystick', async ({ page }) => {
+    await expect(page.getByTestId('joystick')).toHaveCount(0);
+    await expect(page.getByText('Tap the mic to talk to Claude. Tap again to stop.')).toBeVisible();
+    await page.getByTestId('mic').tap();
+    await expect(page.getByLabel('Stop', { exact: true })).toBeVisible();
+    await expect(page.getByLabel('Undo', { exact: true })).toBeDisabled();
+    await page.waitForTimeout(400);
+    await page.getByTestId('mic').tap();
+    await expect(page.getByTestId('draft')).toHaveText('Take 1.');
+    await expect(page.getByLabel('Talk', { exact: true })).toBeVisible();
+    await expect(page.getByText('tap send when it reads right')).toBeVisible();
+    await page.getByLabel('Send', { exact: true }).tap();
+    await expect(page.getByText('Reply to Take 1.')).toBeVisible();
   });
 
   test('an agent keeps working after you leave, then shows as done until viewed', async ({ page }) => {
@@ -215,7 +197,7 @@ test.describe('voice controls', () => {
     await page.evaluate(() => {
       navigator.mediaDevices.getUserMedia = () => Promise.reject(new DOMException('Denied', 'NotAllowedError'));
     });
-    await page.getByTestId('joystick').tap();
+    await page.getByTestId('mic').tap();
     await expect(page.getByText(/microphone access/i)).toBeVisible();
     await expect(page.getByTestId('draft')).toHaveText('Take 1.');
     await expect(page.getByLabel('Talk', { exact: true })).toBeVisible();
@@ -231,7 +213,7 @@ test.describe('voice controls', () => {
     await page.getByRole('button', { name: 'New session' }).tap();
     await page.getByRole('button', { name: 'Codex', exact: true }).tap();
     await expect(page.getByText('Tap the mic to talk to Codex.', { exact: false })).toBeVisible();
-    await expect(page.getByText('slide to select', { exact: false })).toBeInViewport();
+    await expect(page.getByTestId('mic')).toBeInViewport();
   });
 });
 

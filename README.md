@@ -53,14 +53,13 @@ the app only. It does not forward the Claude bridge.
 
 | Action | How to use it |
 | --- | --- |
-| Talk | Tap the orange mic, allow microphone access and speak. Tap Stop to review the draft. Tap Talk again to add more. |
-| Undo | Remove the last take. Tap the × beside the draft to clear all takes. |
+| Talk | Tap the orange mic, allow microphone access and speak. Tap it again to stop and review the draft. A soft vibration marks the mic turning on and off. Tap the mic again to add more. |
+| Undo | Tap Undo to remove the last take. Tap the × beside the draft to clear all takes. |
 | Send | Tap Send after reviewing the draft. An empty message cannot be sent. |
-| Joystick | Drag the orange knob left to select Undo or right to select Send. Release and tap the center to confirm. Return to center before releasing to cancel. |
-| Scroll | Flick the knob vertically or swipe through the conversation. |
+| Scroll | Swipe through the conversation. |
 | Sessions | Tap **+ new**, choose an agent, then talk. Tap **‹ sessions** to return while the agent works. The list groups sessions by state and checks back while any agent is working. Opening a done session marks it idle. Pull down to refresh. |
 | Stop | Tap **■ stop** in a working session to end that agent's run. Up to three agents work at once. |
-| Settings | Pair a builder, check which agents are signed in there, copy the command to sign in to one, and turn haptics on or off. |
+| Settings | Sign in to your computers and switch between them, check which agents are signed in there, copy the command to sign in to one, and turn haptics on or off. |
 
 Tiny Axe has no keyboard or editable text fields. Pairing reads the clipboard
 only when you tap **paste code**.
@@ -77,9 +76,10 @@ If you launch Metro directly, run `npm run prepare:voice` first. This downloads
 the [quantized Tiny English model](https://huggingface.co/ggerganov/whisper.cpp)
 and verifies its checksum. Keep the preview server running while using Expo Go.
 
-The iPhone can suppress [haptics](https://docs.expo.dev/versions/latest/sdk/haptics/)
-during dictation, camera use or Low Power Mode. The physical device is the
-place to verify the feel of the joystick.
+The iPhone mutes [haptics](https://docs.expo.dev/versions/latest/sdk/haptics/)
+while the microphone records, so Tiny Axe vibrates just before the mic opens
+and again once it has closed. Low Power Mode and the Haptics switch in
+Settings also turn them off.
 
 ## Sign in to a computer
 

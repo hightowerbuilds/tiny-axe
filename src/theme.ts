@@ -22,11 +22,12 @@ export const stateLook: Record<SessionState, { glyph: string; color: string; lab
   idle: { glyph: '○', color: colors.faint, label: 'idle' },
 };
 
-export type Feedback = 'tick' | 'press' | 'sent' | 'error';
+export type Feedback = 'tick' | 'press' | 'mic' | 'sent' | 'error';
 export function vibrate(kind: Feedback) {
   if (Platform.OS !== 'ios') return;
   const effect = kind === 'tick' ? Haptics.selectionAsync()
     : kind === 'press' ? Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium)
+    : kind === 'mic' ? Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Soft)
     : Haptics.notificationAsync(kind === 'sent' ? Haptics.NotificationFeedbackType.Success : Haptics.NotificationFeedbackType.Error);
   void effect.catch(() => undefined);
 }

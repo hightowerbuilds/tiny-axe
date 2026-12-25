@@ -4,10 +4,9 @@ import {
   IOSOutputFormat, RecordingPresets, requestRecordingPermissionsAsync,
   setAudioModeAsync, useAudioRecorder,
 } from 'expo-audio';
-import { appendSpeech } from './controls';
 import { consumeRecording } from './recording';
 import VoiceEngine from './VoiceEngine';
-import type { Phase, Recording, Reply } from './voice';
+import { appendSpeech, type Phase, type Recording, type Reply } from './voice';
 
 const maxSeconds = 30;
 const options = {
@@ -16,10 +15,18 @@ const options = {
   ios: { ...RecordingPresets.HIGH_QUALITY.ios, outputFormat: IOSOutputFormat.LINEARPCM },
 };
 const loadError = 'Couldn’t load speech recognition. Check your connection and tap Talk to retry.';
-const micOff = () => setAudioModeAsync({ allowsRecording: false }).catch(() => {});
+const closeMic = () => setAudioModeAsync({ allowsRecording: false }).catch(() => {});
 
-export function usePreviewDictation(setDraft: (text: string) => void, report: (message: string) => void) {
+export function usePreviewDictation(setDraft: (text: string) => void, report: (message: string) => void, onMic?: (on: boolean) => void) {
   const recorder = useAudioRecorder(options);
+  // iOS mutes haptics while the mic records, so report the mic just before it opens and once it closes.
+  const mic = useRef(onMic);
+  mic.current = onMic;
+  const live = useRef(false);
+  async function micOff() {
+    await closeMic();
+    if (live.current) { live.current = false; mic.current?.(false); }
+  }
   const [phase, setPhase] = useState<Phase>('idle');
   const [secondsLeft, setSecondsLeft] = useState(maxSeconds);
   const [level, setLevel] = useState(0);
@@ -73,6 +80,8 @@ export function usePreviewDictation(setDraft: (text: string) => void, report: (m
         report('Allow microphone access in Settings, then tap Talk again.');
         return;
       }
+      live.current = true;
+      mic.current?.(true);
       await setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true });
       if (id !== take.current) return void micOff();
       await recorder.prepareToRecordAsync();

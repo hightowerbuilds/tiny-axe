@@ -1,20 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { appendSpeech, direction, selectionFor } from '../src/controls.ts';
+import { appendSpeech } from '../src/voice.ts';
 import { decodePair, localAddress } from '../src/protocol.ts';
-
-test('a flick selects an action only in its own direction', () => {
-  assert.equal(direction(7, 3), null);
-  assert.equal(direction(27, 28), null);
-  assert.equal(direction(2, -26), 'up');
-  assert.equal(direction(3, 25), 'down');
-  assert.equal(selectionFor(direction(-32, 6), false, true), 'undo');
-  assert.equal(selectionFor(direction(39, 4), false, false), null);
-  assert.equal(selectionFor(direction(39, 4), true, true), 'send');
-  assert.equal(selectionFor('left', false, false), null);
-  assert.equal(selectionFor(null, true, true), null);
-  assert.equal(selectionFor('down', true, true), null);
-});
 
 test('dictation preserves the original draft, including intentional line breaks', () => {
   assert.equal(appendSpeech('draft', 'new words'), 'draft new words');

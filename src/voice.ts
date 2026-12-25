@@ -9,3 +9,7 @@ export type EngineProps = {
   job: Recording | null;
   onReply: (message: Reply) => void;
 };
+
+export function appendSpeech(original: string, transcript: string) {
+  return original + (original && !/\s$/.test(original) && transcript ? ' ' : '') + transcript;
+}

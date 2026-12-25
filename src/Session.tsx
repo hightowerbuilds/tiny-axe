@@ -1,13 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
-import Joystick from './Joystick';
+import Controls from './Controls';
 import Thinking from './Thinking';
 import { colors as c, fonts as f, vibrate, type Feedback } from './theme';
 import { useDictation } from './useDictation';
 import { MAX_PROMPT, type SessionState, type Turn } from './protocol';
 import { providerColor, providerName, type Ask, type OpenSession } from './sessions';
 import { Button, Rule, Spinner, StateGlyph } from './Term';
-import type { Selection } from './controls';
 
 type Props = {
   ask: Ask;
@@ -26,7 +25,6 @@ export default function Session({ ask, session, haptics, onBack }: Props) {
   const [state, setStateValue] = useState<SessionState | null>(session.id ? null : 'idle');
   const [pending, setPending] = useState('');
   const [sending, setSending] = useState(false);
-  const [selection, setSelection] = useState<Selection>(null);
   const [error, setError] = useState('');
   const [takes, setTakes] = useState<string[]>([]);
   const [viewport, setViewport] = useState(410);
@@ -38,11 +36,11 @@ export default function Session({ ask, session, haptics, onBack }: Props) {
   const beforeTake = useRef<string | null>(null);
   const transcript = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const list = useRef<React.ComponentRef<typeof ScrollView>>(null);
-  const offset = useRef(0);
 
   const feedback = (kind: Feedback) => { if (haptics) vibrate(kind); };
   const report = (message: string) => { setError(message); feedback('error'); };
-  const voice = useDictation(setDraft, report);
+  // A soft tap as the mic opens and another as it closes.
+  const voice = useDictation(setDraft, report, () => feedback('mic'));
   const speaking = voice.phase !== 'idle';
   const working = state === 'working';
   const busy = sending || working || state === null;
@@ -93,7 +91,6 @@ export default function Session({ ask, session, haptics, onBack }: Props) {
 
   function clearHints() {
     setError('');
-    setSelection(null);
   }
   function clearDraft() {
     clearHints();
@@ -109,12 +106,8 @@ export default function Session({ ask, session, haptics, onBack }: Props) {
   }
   function talk() {
     clearHints();
-    feedback('press');
     if (!speaking) beforeTake.current = draft;
     void voice.toggle(draft);
-  }
-  function scroll(dir: 'up' | 'down') {
-    list.current?.scrollTo({ y: Math.max(0, offset.current + (dir === 'up' ? -1 : 1) * viewport * 0.72), animated: true });
   }
   async function send() {
     if (!canSend || sending) return;
@@ -136,7 +129,7 @@ export default function Session({ ask, session, haptics, onBack }: Props) {
         thread.current = reply.thread;
         setTurns(old => [...old, { prompt: text, answer: reply.text }]);
         feedback('sent');
-      } else throw new Error('Your builder did not start the agent.');
+      } else throw new Error('Your computer did not start the agent.');
       clearDraft();
     } catch (err) {
       if (alive.current) report(err instanceof Error ? err.message : 'Message failed. Your draft is still here.');
@@ -160,10 +153,9 @@ export default function Session({ ask, session, haptics, onBack }: Props) {
   const status = voice.phase === 'preparing' ? 'starting mic…'
     : voice.phase === 'finishing' ? (voice.loading ? 'loading voice model…' : 'transcribing…')
     : voice.phase === 'listening' ? 'listening…' : '';
-  const hint = selection ? 'tap the center to ' + selection
-    : voice.phase === 'listening' ? (voice.secondsLeft !== null ? voice.secondsLeft + 's left · ' : '') + 'tap stop to review'
+  const hint = voice.phase === 'listening' ? (voice.secondsLeft !== null ? voice.secondsLeft + 's left · ' : '') + 'tap again to stop'
     : working ? agent.toLowerCase() + ' keeps working if you leave'
-    : speaking ? status : 'slide to select · tap to confirm';
+    : speaking ? status : draft ? 'tap send when it reads right' : '';
   const subtitle = voice.phase === 'finishing' && voice.loading ? 'The first download can take a moment.'
     : speaking ? 'You can review your words before sending.'
     : draft ? 'Tap the mic to add more.' : 'Tap the mic to talk to ' + agent + '. Tap again to stop.';
@@ -188,14 +180,13 @@ export default function Session({ ask, session, haptics, onBack }: Props) {
       <Rule />
       <View style={s.main} onLayout={e => setViewport(e.nativeEvent.layout.height)}>
         {state === null ? <View style={s.hero}><ActivityIndicator color={c.orange} /><Text style={s.sub}>opening session…</Text></View>
-        : empty ? <Pressable accessible={false} style={s.hero} onPress={() => setSelection(null)}>
+        : empty ? <View style={s.hero}>
             {viewport > 75 && <Text style={s.heading}>
               <Text style={{ color: c.orange }}>❯ </Text>{status || 'what’s on your mind?'}<Cursor />
             </Text>}
             {viewport > 120 && <Text style={s.sub}>{subtitle}</Text>}
-          </Pressable>
+          </View>
         : <ScrollView ref={list} contentContainerStyle={s.messages}
-            onScroll={e => { offset.current = e.nativeEvent.contentOffset.y; }} scrollEventThrottle={32}
             onContentSizeChange={() => list.current?.scrollToEnd({ animated: true })}>
             {turns.map((turn, i) => <View key={i} style={s.turn}>
               <Text selectable style={s.prompt}><Text style={{ color: c.orange }}>❯ </Text>{turn.prompt}</Text>
@@ -227,9 +218,9 @@ export default function Session({ ask, session, haptics, onBack }: Props) {
       </View>
       {draft.length > MAX_PROMPT && <Text style={[s.noteText, s.over]}>Use undo to get below 12,000 characters.</Text>}
       <View style={[s.controls, compact && { paddingTop: 2, paddingBottom: 0 }]}>
-        <Joystick {...{ busy, selection, setSelection, canSend, canUndo, compact, feedback, undo, talk, scroll, send }}
-          preparing={voice.phase === 'preparing' || voice.phase === 'finishing'} recording={speaking} />
-        <Text style={s.tip}>{hint}</Text>
+        <Controls {...{ busy, canSend, canUndo, compact, talk, undo, send }}
+          preparing={voice.phase === 'preparing' || voice.phase === 'finishing'} recording={voice.phase === 'listening'} />
+        {!!hint && <Text style={s.tip}>{hint}</Text>}
       </View>
     </View>
   );
