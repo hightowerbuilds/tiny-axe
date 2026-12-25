@@ -126,7 +126,8 @@ Keychain. Addresses, timing and message lengths remain visible on the network.
 computer. Then **+ new** asks where the agent should work. In a folder, the
 agent reads and searches on its own, but every edit and command (and, for
 Claude Code, every web fetch) waits for **allow** or **deny** on the phone, and
-the session shows under **needs you** until you answer. Each answer is logged
+the session shows under **needs you** until you answer. **allow** asks for
+Face ID first (or your passcode); **deny** doesn't. Each answer is logged
 in the bridge's database. Codex runs there without your own MCP servers and
 apps, so nothing it does skips the phone. Claude Code's approvals need Node.js
 on the computer.

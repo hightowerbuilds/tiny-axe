@@ -208,8 +208,10 @@ whole disk or home folder is refused, and links are resolved to the real folder.
 
 When starting a session the phone asks where the agent should work: **just chat** or one of
 the folders. Edits and commands wait for **allow** or **deny** on the phone, and each answer is
-written to the `audit` table. Still to come: Face ID before allowing (needs a new app build)
-and turning approval off per folder.
+written to the `audit` table. **Allow** asks for Face ID first (or the passcode, if Face ID
+fails or isn't set up); **deny** never does, and a phone with no passcode has nothing to
+check. This lives in the app (app version 1.2.0 and later), so the bridge can't tell whether
+it happened. Still to come: turning approval off per folder.
 
 ## Several computers (built)
 

@@ -5,6 +5,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Markdown from './Markdown';
+import { confirmOwner } from './owner';
 import Thinking from './Thinking';
 import { colors as c, fonts as f, vibrate, type Feedback } from './theme';
 import { MAX_PROMPT, type Approval, type SessionState, type Turn } from './protocol';
@@ -32,6 +33,7 @@ export default function Session({ ask, session, haptics, onBack }: Props) {
   // A tool call waiting for your OK, and whether an answer to it is on its way.
   const [approval, setApproval] = useState<Approval | null>(null);
   const [answering, setAnswering] = useState(false);
+  const [unconfirmed, setUnconfirmed] = useState(false);
   const folder = useRef(session.folder);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState('');
@@ -74,7 +76,7 @@ export default function Session({ ask, session, haptics, onBack }: Props) {
       setPartial(reply.state === 'working' ? reply.partial ?? '' : '');
       const asking = reply.state === 'working' ? reply.approval ?? null : null;
       setApproval(old => {
-        if (asking && asking.call !== old?.call) feedback('tick');
+        if (asking && asking.call !== old?.call) { feedback('tick'); setUnconfirmed(false); }
         return asking;
       });
       if (reply.folder) folder.current = reply.folder;
@@ -134,7 +136,13 @@ export default function Session({ ask, session, haptics, onBack }: Props) {
     const id = thread.current;
     if (!id || !approval || answering) return;
     setAnswering(true);
+    setUnconfirmed(false);
     try {
+      // Allowing needs Face ID; denying never does.
+      if (allow && !await confirmOwner(`Allow ${agent.toLowerCase()} to ${approval.summary}`.slice(0, 120))) {
+        if (alive.current) { setUnconfirmed(true); feedback('error'); }
+        return;
+      }
       const reply = await ask({ kind: 'approve', thread: id, call: approval.call, allow });
       if (reply?.kind === 'error') report(reply.message);
       if (alive.current) { setApproval(null); void load(id); }
@@ -195,6 +203,7 @@ export default function Session({ ask, session, haptics, onBack }: Props) {
                 {!!approval.detail && <ScrollView style={s.askDetail} nestedScrollEnabled>
                   <Text selectable style={s.askDetailText}>{approval.detail}</Text>
                 </ScrollView>}
+                {unconfirmed && <Text accessibilityLiveRegion="polite" style={s.askNote}>Face ID didn’t confirm it’s you, so nothing ran. Tap allow to try again.</Text>}
                 <View style={s.askButtons}>
                   <KeyButton label="deny" accessibilityLabel="Deny" disabled={answering}
                     onTouch={() => feedback('press')} onPress={() => void answer(false)} />
@@ -264,6 +273,7 @@ const s = StyleSheet.create({  flex: { flex: 1 },
   askSummary: { fontFamily: f.medium, fontSize: 13, color: c.text, backgroundColor: c.raised, borderRadius: 4, padding: 8 },
   askDetail: { maxHeight: 180 },
   askDetailText: { fontFamily: f.regular, fontSize: 12, lineHeight: 18, color: c.soft },
+  askNote: { fontFamily: f.regular, fontSize: 12, lineHeight: 18, color: c.amber },
   askButtons: { flexDirection: 'row', justifyContent: 'space-between', marginTop: 4 },
   working: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingLeft: 17 },
   note: { marginHorizontal: 18, flexDirection: 'row', alignItems: 'center', gap: 12, marginVertical: 6 },
