@@ -12,7 +12,7 @@ defmodule TinyAxe.RelayTest do
     start_supervised!({Bridge, name: bridge, key: key, host: "Mac", agents: %{}, providers: fn -> [] end}, id: :bridge)
     url = "http://127.0.0.1:#{TinyAxeRelay.port(relay)}"
     {:ok, _} = Bridge.reach_out(bridge, url)
-    until(fn -> Relay.about(bridge).state == :ready end)
+    joined(relay, bridge)
     %{key: key, relay: relay, bridge: bridge, url: url}
   end
 
@@ -23,6 +23,10 @@ defmodule TinyAxe.RelayTest do
       true -> Process.sleep(20); until(check, tries - 1)
     end
   end
+
+  # The bridge hears that it is connected a moment before the relay has its mailbox open.
+  defp joined(relay, bridge),
+    do: until(fn -> Relay.about(bridge).state == :ready and Registry.count(Module.concat(relay, Boxes)) == 1 end, 400)
 
   defp wire(key, body, time \\ System.system_time(:millisecond)), do: Protocol.seal(%{type: "request", time: time, body: body}, key)
 
@@ -63,18 +67,18 @@ defmodule TinyAxe.RelayTest do
     stop_supervised!(:relay)
     until(fn -> Relay.about(bridge).state == :connecting end)
     start_supervised!({TinyAxeRelay, name: relay, port: port}, id: :relay)
-    until(fn -> Relay.about(bridge).state == :ready end, 400)
+    joined(relay, bridge)
     assert {200, _} = post(url, key, wire(key, %{kind: "ping"}))
   end
 
-  test "off means phones aren't given it, and it stays off", %{key: key, bridge: bridge, url: url} do
+  test "off means phones aren't given it, and it stays off", %{key: key, relay: relay, bridge: bridge, url: url} do
     assert :ok = Relay.turn(bridge, false)
     assert Relay.about(bridge) == %{on: false, state: :off, url: url}
     assert Store.setting(Bridge.ctx(bridge).store, "relay") == "off"
     until(fn -> post(url, key, wire(key, %{kind: "ping"})) == {503, ""} end)
     assert Relay.for_phones(bridge) == nil
     assert :ok = Relay.turn(bridge, true)
-    until(fn -> Relay.about(bridge).state == :ready end)
+    joined(relay, bridge)
     assert {200, _} = post(url, key, wire(key, %{kind: "ping"}))
   end
 end
