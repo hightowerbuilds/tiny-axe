@@ -1,7 +1,7 @@
 # The relay between phones and computers. Mailboxes live in memory, so this has to stay at one
 # machine that never sleeps: deploy with `fly deploy --ha=false`.
 app = "tiny-axe-relay"
-primary_region = "sea"
+primary_region = "sjc"
 
 [env]
   RELAY_PORT = "8080"

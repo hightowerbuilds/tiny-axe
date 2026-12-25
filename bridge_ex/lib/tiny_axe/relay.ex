@@ -12,7 +12,7 @@ defmodule TinyAxe.Relay do
   alias TinyAxe.{Bridge, Router, Store}
 
   # The hosted relay. TINY_AXE_RELAY names another, and an empty one means none.
-  @hosted nil
+  @hosted "https://tiny-axe-relay.fly.dev"
   @ping 20_000
   @slowest 30_000
 
