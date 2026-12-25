@@ -371,16 +371,12 @@ test('dog-ear pieces of a reply, build an outline from them, and jump back to th
   await expect(page.getByLabel(/^Move up/)).toHaveCount(0);
   await page.getByLabel('Show all dog ears').tap();
   await expect(page.getByText('Water the tomatoes daily.', { exact: true })).toBeVisible();
-  await page.getByLabel('Add a heading').tap();
-  await page.getByLabel('Heading', { exact: true }).fill('Chores');
-  await page.getByLabel('Save heading').tap();
-  await expect(page.getByRole('heading', { name: 'Chores' })).toBeVisible();
   await page.getByLabel('Move up: Water the tomatoes daily.').tap();
   const copied = async () => {
     await page.getByRole('button', { name: 'Copy all dog ears' }).tap();
     return page.evaluate(() => navigator.clipboard.readText());
   };
-  await expect.poll(copied, { intervals: [1800] }).toBe('## Chores\n\nWater the tomatoes daily.\n\n- hoe\n- rake');
+  await expect.poll(copied, { intervals: [1800] }).toBe('Water the tomatoes daily.\n\n- hoe\n- rake');
 
   await page.getByLabel('Remove: - hoe - rake').tap();
   await page.getByLabel('Confirm removing: - hoe - rake').tap();
@@ -392,7 +388,7 @@ test('dog-ear pieces of a reply, build an outline from them, and jump back to th
   await expect(page.getByText('filler 39', { exact: true })).not.toBeInViewport();
   await expect(page.getByRole('button', { name: '1 dog ear from this chat' })).toBeVisible();
   await page.getByLabel('Back to dog ears').tap();
-  await expect(page.getByRole('heading', { name: 'Chores' })).toBeVisible();
+  await expect(page.getByLabel(/^Open in chat: Water the tomatoes daily\./)).toBeVisible();
 });
 
 test('code and text to copy have copy buttons, and web addresses are links', async ({ page }) => {

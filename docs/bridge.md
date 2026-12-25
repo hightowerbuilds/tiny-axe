@@ -148,7 +148,7 @@ an outline. `dogears` lists them in order; `dogear {thread, text}` saves a piece
 `order-dogears {ids}` puts them in a new order. Each answers with the whole list. A piece is
 saved as its own Markdown, exactly as it stands in the reply, which is how the phone finds it in
 the chat again. It keeps its text when the session is deleted or its older turns are trimmed;
-only the link back goes. Up to 500, each up to 20,000 characters.
+only the link back goes. The phone no longer offers headings; the bridge still accepts them. Up to 500, each up to 20,000 characters.
 
 **What agents are told.** `TinyAxe.Agents.Phone` holds a short note: put things to copy in
 their own code block (each has a copy button; the label `copy` makes ordinary text wrap) and

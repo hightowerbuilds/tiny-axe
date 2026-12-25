@@ -1,10 +1,10 @@
 import React, { useEffect, useState } from 'react';
-import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Axe from './Axe';
 import Markdown from './Markdown';
 import type { DogEar, Request } from './protocol';
 import { providerColor, type Ask } from './sessions';
-import { Button, CopyButton, Rule } from './Term';
+import { Button, CopyButton } from './Term';
 import { colors as c, fonts as f, type Feedback } from './theme';
 import { stamp } from './time';
 import { outline } from './outline';
@@ -20,13 +20,12 @@ type Props = {
   onAll: () => void;
 };
 
-// Pieces of chats saved with the axe. New ones land on top; move them under headings to
-// build an outline, and copy the whole thing as Markdown.
+// Pieces of chats saved with the axe. New ones land on top; put them in any order and copy
+// the lot as one outline.
 export default function DogEars({ ask, host, feedback, onOpen, only, onAll }: Props) {
   const [items, setItems] = useState<DogEar[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [heading, setHeading] = useState<string | null>(null);
   // Removing takes a second tap, because a dog ear may be the only copy left.
   const [removing, setRemoving] = useState('');
 
@@ -35,7 +34,7 @@ export default function DogEars({ ask, host, feedback, onOpen, only, onAll }: Pr
     setError('');
     try {
       const reply = await ask(body);
-      if (reply?.kind === 'dogears') setItems(reply.dogears);
+      if (reply?.kind === 'dogears') setItems(reply.dogears.filter(x => x.kind === 'clip'));
       return true;
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Couldn’t reach your computer.');
@@ -46,7 +45,7 @@ export default function DogEars({ ask, host, feedback, onOpen, only, onAll }: Pr
   }
   useEffect(() => { void change({ kind: 'dogears' }); }, []);
 
-  // One chat's pieces show without headings or arrows, since the order belongs to the whole list.
+  // One chat's pieces show without arrows, since the order belongs to the whole list.
   const shown = only ? items?.filter(x => x.thread === only.thread) : items;
 
   function move(index: number, by: number) {
@@ -62,12 +61,6 @@ export default function DogEars({ ask, host, feedback, onOpen, only, onAll }: Pr
     setRemoving('');
     void change({ kind: 'undogear', id });
   }
-  async function addHeading() {
-    const text = heading?.trim();
-    if (!text) { setHeading(null); return; }
-    if (await change({ kind: 'dogear-heading', text })) setHeading(null);
-  }
-
   return (
     <ScrollView contentContainerStyle={s.content} keyboardShouldPersistTaps="handled"
       refreshControl={<RefreshControl refreshing={busy && !!items?.length} onRefresh={() => void change({ kind: 'dogears' })} tintColor={c.orange} />}>
@@ -88,14 +81,6 @@ export default function DogEars({ ask, host, feedback, onOpen, only, onAll }: Pr
             <Text style={[s.body, s.flex]}>Tap the axe beside any part of a reply to save it here, on {host || 'your computer'}.</Text>
           </View>
         </View>}
-        {only ? null : heading === null
-          ? <Button label="+ heading" accessibilityLabel="Add a heading" onPress={() => setHeading('')} style={{ alignSelf: 'flex-start' }} />
-          : <View style={s.head}>
-              <TextInput value={heading} onChangeText={setHeading} autoFocus maxLength={120} returnKeyType="done"
-                onSubmitEditing={() => void addHeading()} placeholder="heading" placeholderTextColor={c.faint}
-                selectionColor={c.orange} keyboardAppearance="dark" accessibilityLabel="Heading" style={s.field} />
-              <Button label="add" tone="accent" accessibilityLabel="Save heading" disabled={busy} onPress={() => void addHeading()} />
-            </View>}
         {shown.map((item, i) => {
           const name = item.text.replace(/\s+/g, ' ').slice(0, 40);
           const tools = <View style={s.tools}>
@@ -103,10 +88,6 @@ export default function DogEars({ ask, host, feedback, onOpen, only, onAll }: Pr
             <Tool label="↓" name={'Move down: ' + name} disabled={busy || i === items.length - 1} onPress={() => move(i, 1)} /></>}
             <Tool label={removing === item.id ? 'remove?' : '✕'} danger={removing === item.id} disabled={busy}
               name={(removing === item.id ? 'Confirm removing: ' : 'Remove: ') + name} onPress={() => remove(item.id)} />
-          </View>;
-          if (item.kind === 'heading') return <View key={item.id} style={s.heading}>
-            <Rule />
-            <View style={s.head}><Text accessibilityRole="header" style={s.headingText}>{item.text}</Text>{tools}</View>
           </View>;
           return <View key={item.id} style={s.card}>
             <Pressable accessibilityRole="button" disabled={!item.thread} onPress={() => onOpen(item)} hitSlop={6}
@@ -149,10 +130,6 @@ const s = StyleSheet.create({
   emptyTitle: { fontFamily: f.strong, fontSize: 15, color: c.text },
   hint: { flexDirection: 'row', gap: 12 },
   head: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  field: { flex: 1, minWidth: 0, fontFamily: f.regular, fontSize: 15, color: c.text, borderWidth: 1, borderColor: c.orange, borderRadius: 6,
-    paddingHorizontal: 12, minHeight: 44, outlineWidth: 0 },
-  heading: { marginTop: 8, gap: 4 },
-  headingText: { flex: 1, fontFamily: f.strong, fontSize: 16, lineHeight: 23, color: c.orange },
   from: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingBottom: 10, borderBottomWidth: 1, borderBottomColor: c.line },
   dot: { fontFamily: f.strong, fontSize: 12 },
   chat: { flex: 1, fontFamily: f.strong, fontSize: 13, color: c.text },
