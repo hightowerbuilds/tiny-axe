@@ -5,7 +5,9 @@ defmodule TinyAxe.CLI do
   key and signs out every phone.
 
   Project folders, which only this computer can choose: `--allow <folder>` lets phones start
-  sessions there, `--remove <folder>` stops that, and `--folders` lists them. These update
+  sessions there, with every edit and command waiting for the phone; `--trust <folder>` does
+  the same but lets agents act there without asking; `--remove <folder>` stops both, and
+  `--folders` lists them. These update
   the saved list and exit; a bridge that is already running sees the change at once.
 
   Environment: `TINY_AXE_HOST`, `TINY_AXE_PORT` (default 8787), `TINY_AXE_NAME`,
@@ -18,7 +20,7 @@ defmodule TinyAxe.CLI do
   @preferred ~w(en0 en1 wlan0 wlp2s0 eth0 enp0s31f6)
 
   def main(args) do
-    if Enum.any?(args, &(&1 in ~w(--allow --remove --folders))), do: folders(args), else: serve(args)
+    if Enum.any?(args, &(&1 in ~w(--allow --trust --remove --folders))), do: folders(args), else: serve(args)
   end
 
   defp serve(args) do
@@ -96,17 +98,18 @@ defmodule TinyAxe.CLI do
 
     Enum.chunk_every(args, 2, 1)
     |> Enum.each(fn
-      ["--allow", dir] -> allow(store, dir)
+      ["--allow", dir] -> allow(store, dir, true)
+      ["--trust", dir] -> allow(store, dir, false)
       ["--remove", dir] -> remove(store, dir)
       _ -> :ok
     end)
 
-    if List.last(args) in ~w(--allow --remove), do: IO.puts(:stderr, "Name a folder after #{List.last(args)}.")
+    if List.last(args) in ~w(--allow --trust --remove), do: IO.puts(:stderr, "Name a folder after #{List.last(args)}.")
     show_folders(store)
     GenServer.stop(store)
   end
 
-  defp allow(store, dir) do
+  defp allow(store, dir, ask) do
     path = real(Path.expand(dir))
 
     cond do
@@ -117,9 +120,13 @@ defmodule TinyAxe.CLI do
       path in ["/", System.user_home!()] ->
         IO.puts(:stderr, "Choose a project folder, not #{tilde(path)} as a whole.")
 
-      true ->
-        TinyAxe.Store.add_folder(store, path)
+      ask ->
+        TinyAxe.Store.add_folder(store, path, true)
         IO.puts("Phones can now start sessions in #{tilde(path)}. Edits and commands there need your OK on the phone.")
+
+      true ->
+        TinyAxe.Store.add_folder(store, path, false)
+        IO.puts("Agents in #{tilde(path)} can now edit files and run commands without asking. Each one is still logged. To have them ask again: npm run bridge -- --allow #{tilde(path)}")
     end
   end
 
@@ -138,7 +145,7 @@ defmodule TinyAxe.CLI do
 
       list ->
         IO.puts("Project folders phones can work in:")
-        Enum.each(list, &IO.puts("  #{tilde(&1.path)}"))
+        Enum.each(list, &IO.puts("  #{tilde(&1.path)}#{if &1.ask, do: "", else: "  (runs without asking)"}"))
     end
   end
 

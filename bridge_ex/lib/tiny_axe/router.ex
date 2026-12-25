@@ -2,7 +2,8 @@ defmodule TinyAxe.Router do
   @moduledoc """
   The one route, `POST /v1/chat`. Anything else gets a bare 404, browsers (an Origin header)
   included. A request that can't be opened, is outside the 90-second window or is a replay gets
-  a bare 401, so nothing is learned without the key.
+  a bare 401, so nothing is learned without the key. An address sending too much, or failing
+  too often, gets a bare 429 for the rest of the minute (`TinyAxe.Limiter`).
   """
   @behaviour Plug
   import Plug.Conn
@@ -23,10 +24,15 @@ defmodule TinyAxe.Router do
       |> put_resp_header("cache-control", "no-store")
       |> put_resp_content_type("text/plain", nil)
 
-    if conn.method != "POST" or conn.request_path != "/v1/chat" or get_req_header(conn, "origin") != [] do
-      send_resp(conn, 404, "")
-    else
-      handle(conn, ctx)
+    cond do
+      conn.method != "POST" or conn.request_path != "/v1/chat" or get_req_header(conn, "origin") != [] ->
+        send_resp(conn, 404, "")
+
+      TinyAxe.Limiter.check(ctx.limiter, conn.remote_ip) == :limited ->
+        send_resp(conn, 429, "")
+
+      true ->
+        handle(conn, ctx)
     end
   end
 
@@ -38,7 +44,7 @@ defmodule TinyAxe.Router do
       send_resp(conn, 200, Protocol.seal(%{type: "reply", requestId: nonce, body: body}, ctx.key))
     else
       {:too_big, conn} -> send_resp(conn, 413, "")
-      _ -> send_resp(conn, 401, "")
+      _ -> TinyAxe.Limiter.failed(ctx.limiter, conn.remote_ip); send_resp(conn, 401, "")
     end
   end
 
@@ -70,7 +76,7 @@ defmodule TinyAxe.Router do
 
     folders =
       for f <- TinyAxe.Store.folders(ctx.store) do
-        %{id: f.id, name: f.name, path: String.replace_prefix(f.path, home, "~")}
+        %{id: f.id, name: f.name, path: String.replace_prefix(f.path, home, "~"), ask: f.ask}
       end
 
     %{kind: "folders", folders: folders}
@@ -93,6 +99,7 @@ defmodule TinyAxe.Router do
       %{kind: "session", thread: thread, provider: s.provider, turns: s.turns, state: s.state}
       |> maybe(:folder, folder_names(ctx)[s[:folder]])
       |> maybe(:approval, s[:approval])
+      |> maybe(:steps, if(s[:steps] not in [nil, []], do: s[:steps]))
       |> maybe(:pending, s.pending)
       |> maybe(:partial, if(s.partial != "", do: s.partial))
       |> maybe(:error, s.error)

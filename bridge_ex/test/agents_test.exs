@@ -59,6 +59,17 @@ defmodule TinyAxe.AgentsTest do
     end
   end
 
+  test "Claude's tool calls become steps, one line each" do
+    event = %{"type" => "assistant", "message" => %{"content" => [
+      %{"type" => "text", "text" => "Looking."},
+      %{"type" => "tool_use", "name" => "Grep", "input" => %{"pattern" => "TODO"}},
+      %{"type" => "tool_use", "name" => "Bash", "input" => %{"command" => "npm test\nnpm run lint"}}]}}
+    assert Claude.handle(event, %{}) == [{:step, "Grep", %{"pattern" => "TODO"}}, {:step, "Bash", %{"command" => "npm test\nnpm run lint"}}]
+    assert TinyAxe.Agents.Approvals.step("Grep", %{"pattern" => "TODO"}, nil) == "search for TODO"
+    assert TinyAxe.Agents.Approvals.step("Bash", %{"command" => "npm test\nnpm run lint"}, nil) == "run npm test"
+    assert TinyAxe.Agents.Approvals.step("mcp__x__y", nil, nil) == "mcp__x__y"
+  end
+
   describe "in a project folder" do
     setup do
       folder = Path.join(System.tmp_dir!(), "tiny-axe-folder-#{System.unique_integer([:positive])}")
@@ -84,6 +95,9 @@ defmodule TinyAxe.AgentsTest do
       {result, request} = run_answering(Codex, nil, folder, true)
       assert result == {:ok, "Changed it.", "folder-thread"}
       assert request.tool == "Patch"
+      assert_received {:agent_step, _, "Read", %{"file_path" => readme}}
+      assert TinyAxe.Agents.Approvals.step("Read", %{"file_path" => readme}, folder) == "read README.md"
+      assert_received {:agent_step, _, "Patch", _}
       assert TinyAxe.Agents.Approvals.describe(request.tool, request.input, folder) ==
                %{summary: "edit README.md", detail: "README.md\n@@ -1 +1 @@\n-old\n+new"}
 
@@ -108,6 +122,10 @@ defmodule TinyAxe.AgentsTest do
     test "Gemini asks before writing a file and streams the reply around it", %{folder: folder} do
       {result, request} = run_answering(Google, nil, folder, true)
       assert result == {:ok, "Writing notes.\n\nWrote notes.txt.", "folder-session"}
+      assert_received {:agent_step, _, "Read", %{"file_path" => readme}}
+      assert Path.basename(readme) == "README.md"
+      assert_received {:agent_step, _, "Write", %{"file_path" => notes}}
+      assert TinyAxe.Agents.Approvals.step("Write", %{"file_path" => notes}, folder) == "write notes.txt"
       assert TinyAxe.Agents.Approvals.describe(request.tool, request.input, folder) ==
                %{summary: "create notes.txt", detail: "notes.txt\n+ apples"}
 

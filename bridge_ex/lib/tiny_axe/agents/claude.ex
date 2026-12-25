@@ -74,6 +74,10 @@ defmodule TinyAxe.Agents.Claude do
     end
   end
 
+  # Each finished message lists the tools it calls, with their input.
+  def handle(%{"type" => "assistant", "message" => %{"content" => content}}, _memory) when is_list(content),
+    do: for(%{"type" => "tool_use", "name" => name} = use <- content, do: {:step, name, use["input"] || %{}})
+
   def handle(%{"type" => "result"} = result, _memory), do: {:set, :result, result}
   def handle(_event, _memory), do: []
 

@@ -19,9 +19,9 @@ defmodule TinyAxe.Store do
   def add_turn(store, id, turn), do: GenServer.call(store, {:add_turn, id, turn})
   def delete(store, id), do: GenServer.call(store, {:delete, id})
 
-  @doc "Folders the phone may start sessions in, chosen on this computer."
+  @doc "Folders the phone may start sessions in, chosen on this computer. `ask: false` means agents there act without asking."
   def folders(store), do: GenServer.call(store, :folders)
-  def add_folder(store, path), do: GenServer.call(store, {:add_folder, path})
+  def add_folder(store, path, ask \\ true), do: GenServer.call(store, {:add_folder, path, ask})
   def remove_folder(store, path), do: GenServer.call(store, {:remove_folder, path})
 
   @doc "Records a decision on a tool call: who allowed or denied what, and when."
@@ -54,6 +54,9 @@ defmodule TinyAxe.Store do
     # Databases from before agent access have no folder column yet.
     columns = all(db, "PRAGMA table_info(sessions)", []) |> Enum.map(&Enum.at(&1, 1))
     unless "folder" in columns, do: :ok = Sqlite3.execute(db, "ALTER TABLE sessions ADD COLUMN folder TEXT")
+    # Nor the per-folder approval setting, nor the mark for calls the setting allowed.
+    add_column(db, "folders", "ask", "INTEGER NOT NULL DEFAULT 1")
+    add_column(db, "audit", "auto", "INTEGER NOT NULL DEFAULT 0")
 
     {:ok, db}
   end
@@ -107,19 +110,21 @@ defmodule TinyAxe.Store do
   end
 
   def handle_call(:folders, _from, db) do
-    rows = all(db, "SELECT id, path, name FROM folders ORDER BY name, path", [])
-    {:reply, Enum.map(rows, fn [id, path, name] -> %{id: id, path: path, name: name} end), db}
+    rows = all(db, "SELECT id, path, name, ask FROM folders ORDER BY name, path", [])
+    {:reply, Enum.map(rows, fn [id, path, name, ask] -> %{id: id, path: path, name: name, ask: ask == 1} end), db}
   end
 
-  def handle_call({:add_folder, path}, _from, db) do
+  # Adding a folder that is already there just changes whether agents ask first.
+  def handle_call({:add_folder, path, ask}, _from, db) do
     case all(db, "SELECT id, path, name FROM folders WHERE path = ?1", [path]) do
       [[id, path, name]] ->
-        {:reply, %{id: id, path: path, name: name}, db}
+        run(db, "UPDATE folders SET ask = ?2 WHERE id = ?1", [id, if(ask, do: 1, else: 0)])
+        {:reply, %{id: id, path: path, name: name, ask: ask}, db}
 
       [] ->
-        folder = %{id: Base.encode16(:crypto.strong_rand_bytes(6), case: :lower), path: path, name: Path.basename(path)}
-        run(db, "INSERT INTO folders (id, path, name, added) VALUES (?1, ?2, ?3, ?4)",
-          [folder.id, path, folder.name, System.system_time(:millisecond)])
+        folder = %{id: Base.encode16(:crypto.strong_rand_bytes(6), case: :lower), path: path, name: Path.basename(path), ask: ask}
+        run(db, "INSERT INTO folders (id, path, name, added, ask) VALUES (?1, ?2, ?3, ?4, ?5)",
+          [folder.id, path, folder.name, System.system_time(:millisecond), if(ask, do: 1, else: 0)])
         {:reply, folder, db}
     end
   end
@@ -131,14 +136,22 @@ defmodule TinyAxe.Store do
   end
 
   def handle_call({:audit, e}, _from, db) do
-    run(db, "INSERT INTO audit (at, session, folder, tool, summary, allowed) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-      [System.system_time(:millisecond), e.session, e.folder, e.tool, e.summary, if(e.allowed, do: 1, else: 0)])
+    run(db, "INSERT INTO audit (at, session, folder, tool, summary, allowed, auto) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+      [System.system_time(:millisecond), e.session, e.folder, e.tool, e.summary, if(e.allowed, do: 1, else: 0),
+       if(Map.get(e, :auto), do: 1, else: 0)])
     {:reply, :ok, db}
   end
 
   def handle_call({:audit_log, session}, _from, db) do
-    rows = all(db, "SELECT tool, summary, allowed FROM audit WHERE session = ?1 ORDER BY at, rowid", [session])
-    {:reply, Enum.map(rows, fn [tool, summary, allowed] -> %{tool: tool, summary: summary, allowed: allowed == 1} end), db}
+    rows = all(db, "SELECT tool, summary, allowed, auto FROM audit WHERE session = ?1 ORDER BY at, rowid", [session])
+
+    {:reply, Enum.map(rows, fn [tool, summary, allowed, auto] ->
+      %{tool: tool, summary: summary, allowed: allowed == 1, auto: auto == 1} end), db}
+  end
+
+  defp add_column(db, table, column, type) do
+    columns = all(db, "PRAGMA table_info(#{table})", []) |> Enum.map(&Enum.at(&1, 1))
+    unless column in columns, do: :ok = Sqlite3.execute(db, "ALTER TABLE #{table} ADD COLUMN #{column} #{type}")
   end
 
   defp all(db, sql, args) do

@@ -166,12 +166,14 @@ function FolderSheet({ agent, folders, close, back, pick }:
             </View>
             <Text style={s.meta}>↵</Text>
           </Pressable>
-          {folders.map(folder => <Pressable key={folder.id} accessibilityRole="button" accessibilityLabel={'Work in ' + folder.name}
+          {folders.map(folder => <Pressable key={folder.id} accessibilityRole="button"
+            accessibilityLabel={'Work in ' + folder.name + (folder.ask === false ? ', runs without asking' : '')}
             onPress={() => pick(folder)} style={({ pressed }) => [s.agent, pressed && { backgroundColor: c.raised }]}>
             <Text style={[s.dot, { color: c.orange }]}>▸</Text>
             <View style={s.flex}>
               <Text style={s.rowTitle}>{folder.name}</Text>
-              <Text numberOfLines={1} style={s.meta}>{folder.path}</Text>
+              <Text numberOfLines={1} style={s.meta}>{folder.path}
+                {folder.ask === false ? <Text style={{ color: c.amber }}> · runs without asking</Text> : null}</Text>
             </View>
             <Text style={s.meta}>↵</Text>
           </Pressable>)}

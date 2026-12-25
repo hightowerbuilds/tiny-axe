@@ -18,6 +18,7 @@ defmodule TinyAxe.Agents.Fake do
     reply =
       if folder && String.starts_with?(prompt, "edit") do
         id = Base.encode16(:crypto.strong_rand_bytes(4), case: :lower)
+        send(session, {:agent_step, self(), "Read", %{"file_path" => Path.join(folder, "README.md")}})
         input = %{"file_path" => Path.join(folder, "README.md"), "old_string" => "old line", "new_string" => "new line"}
         send(session, {:agent_approval, self(), %{id: id, tool: "Edit", input: input, reply: self()}})
 

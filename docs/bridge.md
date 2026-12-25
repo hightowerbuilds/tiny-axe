@@ -138,13 +138,16 @@ carries `partial` while the agent writes and `approval` while it waits for you.
 
 Agent access rides on this version for now:
 
-- **`folders`** returns `{id, name, path}` for each allowed folder, with the path written from
-  your home folder (`~/code/app`).
+- **`folders`** returns `{id, name, path, ask}` for each allowed folder, with the path written
+  from your home folder (`~/code/app`). `ask` is false for a folder set to run without asking.
 - **`chat {folder}`** starts a session in that folder. Later messages leave it out; the session
   keeps its folder, and the bridge checks it is still allowed and still there every time.
 - **`session`** adds `folder` (its name) and `approval: {call, tool, summary, detail}`, the first
-  tool call waiting for you. `sessions` marks those sessions `waiting`, and the phone files them
-  under **needs you**.
+  tool call waiting for you, and `steps`, one short line for each thing the agent has done this
+  turn (the last 40: "read README.md", "run npm test"). Steps come from each CLI's own events:
+  Claude's `tool_use` blocks, Codex's `commandExecution` and `fileChange` items, and
+  Antigravity's `tool_call` updates. `sessions` marks sessions waiting for you `waiting`, and
+  the phone files them under **needs you**.
 - **`approve {thread, call, allow}`** answers it. The answer and the call's one-line summary go
   in the `audit` table.
 
@@ -202,8 +205,10 @@ unchanged.
 Built for all three agents.
 
 You choose which project folders the phone may use on each computer, from the computer's own
-terminal, never from the phone: `npm run bridge -- --allow ~/code/tiny-axe`, `--remove` and
-`--folders`. These edit the saved list and exit, so they work while a bridge is running. A
+terminal, never from the phone: `npm run bridge -- --allow ~/code/tiny-axe`, `--trust`,
+`--remove` and `--folders`. `--trust` lets agents in that folder act without asking: the
+bridge answers their approval requests itself and logs each one in `audit` with `auto` set,
+and `--allow` on the same folder makes them ask again. These edit the saved list and exit, so they work while a bridge is running. A
 whole disk or home folder is refused, and links are resolved to the real folder.
 
 When starting a session the phone asks where the agent should work: **just chat** or one of
@@ -211,7 +216,30 @@ the folders. Edits and commands wait for **allow** or **deny** on the phone, and
 written to the `audit` table. **Allow** asks for Face ID first (or the passcode, if Face ID
 fails or isn't set up); **deny** never does, and a phone with no passcode has nothing to
 check. This lives in the app (app version 1.2.0 and later), so the bridge can't tell whether
-it happened. Still to come: turning approval off per folder.
+it happened.
+
+### Security pass (December 25, 2026)
+
+Kept simple, as asked. What protects a computer:
+
+- **The key.** Anyone holding the pairing code can use the computer's agents, within the
+  folders it allows. `--new-code` makes a new key; a bridge started with it refuses the old
+  one, so every phone is signed out at once. A running bridge keeps its key until it
+  restarts, and `--new-code` refuses to start while one is running (the port check), so
+  restart it to rotate.
+- **Replays.** Each request carries a nonce and a time, and is refused outside 90 seconds or
+  the second time it arrives. That covers `approve` too: a captured approval can't be sent again.
+- **Approvals.** An answer only applies to the call and session it names. Claude's approval
+  tool reaches the bridge through a socket in a private (`0700`) folder and must show that
+  run's random token; anything else is refused without asking the phone. Face ID guards
+  **allow** on the phone.
+- **Rate limits** (`TinyAxe.Limiter`). Each address gets 600 requests a minute (a phone
+  watching a session sends about 120); after 20 requests that fail to open it gets a bare 429
+  for the rest of the minute, before anything is decrypted.
+- **The audit log.** Every approval decision, by the phone or by a trusted folder.
+- **Logs.** Session crash reports leave out the key.
+
+Tests for each are in `bridge_ex/test/security_test.exs` and `access_test.exs`.
 
 ## Several computers (built)
 

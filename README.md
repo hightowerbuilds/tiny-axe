@@ -102,6 +102,7 @@ so the phone reconnects on its own.
 | `npm run bridge -- --show-code` | Prints the code again, to sign in another phone or after the computer's address changed. |
 | `npm run bridge -- --new-code` | Makes a new key, which signs out every phone. |
 | `npm run bridge -- --allow ~/code/project` | Lets phones start sessions in that project folder. |
+| `npm run bridge -- --trust ~/code/project` | The same, but agents there edit files and run commands without asking. Each one is still logged. `--allow` makes them ask again. |
 | `npm run bridge -- --remove ~/code/project` | Takes a folder off the list. `--folders` shows the list. |
 
 **Several computers.** Sign in to each one the same way. Settings lists them
@@ -119,14 +120,18 @@ Keep the bridge off the public internet.
 **Security, kept simple.** The code is the password: anyone with it and
 network access can use your agents through that computer, so keep it private.
 Requests and replies travel in TweetNaCl secret boxes over local HTTP, with
-timestamps and nonces against replays. The phone stores codes in the iPhone
-Keychain. Addresses, timing and message lengths remain visible on the network.
+timestamps and nonces against replays. An address that sends too much, or
+fails too often (for example by guessing at the code), is turned away for a
+minute. The phone stores codes in the iPhone Keychain. Addresses, timing and
+message lengths remain visible on the network.
 
 **Project folders.** Agents only chat until you allow a folder on the
 computer. Then **+ new** asks where the agent should work. In a folder, the
 agent reads and searches on its own, but every edit and command (and, for
 Claude Code, every web fetch) waits for **allow** or **deny** on the phone, and
-the session shows under **needs you** until you answer. **allow** asks for
+the session shows under **needs you** until you answer. While it works, the
+session lists what the agent is doing: the files it reads, the commands it
+runs and the files it changes. **allow** asks for
 Face ID first (or your passcode); **deny** doesn't. Each answer is logged
 in the bridge's database. Codex runs there without your own MCP servers and
 apps, so nothing it does skips the phone. Claude Code's approvals need Node.js

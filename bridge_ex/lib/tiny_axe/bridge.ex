@@ -11,7 +11,8 @@ defmodule TinyAxe.Bridge do
   @doc """
   Options: `:name`, `:key` (64 hex), `:host` (name shown on the phone), `:ip` (tuple),
   `:port` (0 picks one), `:db` (path or ":memory:"), `:agents` (provider id => agent) and
-  `:providers` (a zero-arity function returning statuses).
+  `:providers` (a zero-arity function returning statuses) and `:limits` (requests and failures
+  allowed per address each minute, for tests).
   """
   def start_link(opts) do
     name = Keyword.fetch!(opts, :name)
@@ -27,6 +28,7 @@ defmodule TinyAxe.Bridge do
       tasks: Module.concat(name, Tasks),
       sessions_sup: Module.concat(name, SessionSupervisor),
       replay: Module.concat(name, Replay),
+      limiter: Module.concat(name, Limiter),
       providers: Module.concat(name, Providers),
       manager: Module.concat(name, Sessions)
     }
@@ -64,6 +66,7 @@ defmodule TinyAxe.Bridge do
       {Task.Supervisor, name: ctx.tasks},
       {DynamicSupervisor, name: ctx.sessions_sup, strategy: :one_for_one, max_restarts: 50, max_seconds: 5},
       {TinyAxe.Replay, name: ctx.replay},
+      {TinyAxe.Limiter, name: ctx.limiter, limits: Keyword.get(opts, :limits, %{})},
       {TinyAxe.Providers, name: ctx.providers, check: Keyword.get(opts, :providers, &TinyAxe.Providers.check/0)},
       {TinyAxe.Sessions, ctx},
       Supervisor.child_spec(

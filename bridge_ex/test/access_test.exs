@@ -19,6 +19,7 @@ defmodule TinyAxe.AccessTest do
       send(test, {:ran_in, opts[:folder]})
 
       if prompt == "edit" do
+        send(session, {:agent_step, self(), "Read", %{"file_path" => Path.join(opts.folder, "README.md")}})
         input = %{"file_path" => Path.join(opts.folder, "README.md"), "old_string" => "old", "new_string" => "new"}
         send(session, {:agent_approval, self(), %{id: "call-1", tool: "Edit", input: input, reply: self()}})
 
@@ -84,6 +85,7 @@ defmodule TinyAxe.AccessTest do
     eventually(fn -> request(api, %{kind: "session", thread: thread})["approval"] != nil end)
     waiting = request(api, %{kind: "session", thread: thread})
     assert waiting["state"] == "working"
+    assert waiting["steps"] == ["read README.md"]
     assert waiting["approval"] == %{"call" => "call-1", "tool" => "Edit", "summary" => "edit README.md",
              "detail" => "- old\n+ new"}
     assert [%{"waiting" => true}] = request(api, %{kind: "sessions"})["sessions"]
@@ -95,9 +97,10 @@ defmodule TinyAxe.AccessTest do
     eventually(fn -> request(api, %{kind: "session", thread: thread})["state"] == "done" end)
     done = request(api, %{kind: "session", thread: thread})
     refute Map.has_key?(done, "approval")
+    refute Map.has_key?(done, "steps")
     assert List.last(done["turns"])["answer"] == "allowed: true"
     refute Map.has_key?(hd(request(api, %{kind: "sessions"})["sessions"]), "waiting")
-    assert Store.audit_log(api.ctx.store, thread) == [%{tool: "Edit", summary: "edit README.md", allowed: true}]
+    assert Store.audit_log(api.ctx.store, thread) == [%{tool: "Edit", summary: "edit README.md", allowed: true, auto: false}]
 
     # Denying works the same way.
     request(api, %{kind: "chat", text: "edit", thread: thread, background: true})
@@ -106,6 +109,22 @@ defmodule TinyAxe.AccessTest do
     eventually(fn -> request(api, %{kind: "session", thread: thread})["state"] == "done" end)
     assert List.last(request(api, %{kind: "session", thread: thread})["turns"])["answer"] == "allowed: false"
     assert List.last(Store.audit_log(api.ctx.store, thread)).allowed == false
+  end
+
+  test "a folder set to run without asking answers for the phone, and logs each call", %{project: project} do
+    api = bridge(asking_agent(self()))
+    Store.add_folder(api.ctx.store, project, false)
+    assert %{"folders" => [%{"ask" => false}]} = request(api, %{kind: "folders"})
+    [folder] = Store.folders(api.ctx.store)
+    thread = request(api, %{kind: "chat", text: "edit", folder: folder.id, background: true})["thread"]
+    eventually(fn -> request(api, %{kind: "session", thread: thread})["state"] == "done" end)
+    assert List.last(request(api, %{kind: "session", thread: thread})["turns"])["answer"] == "allowed: true"
+    assert Store.audit_log(api.ctx.store, thread) == [%{tool: "Edit", summary: "edit README.md", allowed: true, auto: true}]
+
+    # Allowing it again on the computer brings the question back.
+    assert Store.add_folder(api.ctx.store, project).ask
+    request(api, %{kind: "chat", text: "edit", thread: thread, background: true})
+    eventually(fn -> request(api, %{kind: "session", thread: thread})["approval"] != nil end)
   end
 
   test "a folder that is no longer allowed, or never was, can't be used", %{project: project} do

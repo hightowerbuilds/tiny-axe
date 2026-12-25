@@ -21,7 +21,8 @@ export type SessionInfo = {
   folder?: string; waiting?: boolean;
 };
 // A project folder chosen on the computer. path is written from the home folder (~/code/app).
-export type Folder = { id: string; name: string; path: string };
+// ask: false means the computer lets agents act there without asking (older bridges leave it out).
+export type Folder = { id: string; name: string; path: string; ask?: boolean };
 // A tool call the agent wants to make: summary is one line (a command, "edit README.md"), detail the rest.
 export type Approval = { call: string; tool: string; summary: string; detail: string };
 export type Request =
@@ -42,7 +43,7 @@ export type Reply =
   | { kind: 'sessions'; host: string; sessions: SessionInfo[] }
   // partial: the reply written so far while the agent works, from bridges that stream.
   | { kind: 'session'; thread: string; provider: ProviderId; turns: Turn[]; state: SessionState; pending?: string; partial?: string;
-      error?: string; folder?: string; approval?: Approval }
+      error?: string; folder?: string; approval?: Approval; steps?: string[] }
   | { kind: 'folders'; folders: Folder[] }
   | { kind: 'approved'; thread: string; call: string }
   | { kind: 'stopped'; thread: string }

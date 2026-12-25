@@ -79,7 +79,9 @@ defmodule TinyAxe.Agents.Codex do
   def server(%{"method" => "item/started", "params" => %{"item" => item}}, _memory, _turn) do
     case item do
       %{"type" => "agentMessage"} -> :break
-      %{"type" => "fileChange", "id" => id, "changes" => changes} -> {:set, {:changes, id}, changes}
+      %{"type" => "fileChange", "id" => id, "changes" => changes} ->
+        [{:set, {:changes, id}, changes}, {:step, "Patch", %{"changes" => changes}}]
+      %{"type" => "commandExecution"} -> Enum.map(actions(item), &{:step, elem(&1, 0), elem(&1, 1)})
       _ -> []
     end
   end
@@ -96,6 +98,24 @@ defmodule TinyAxe.Agents.Codex do
   end
 
   def server(_message, _memory, _turn), do: []
+
+  # What a command does, as Codex parsed it: reading a file, listing, searching, or running.
+  defp actions(item) do
+    case item["commandActions"] do
+      [_ | _] = list ->
+        for a <- list do
+          case a["type"] do
+            "read" -> {"Read", %{"file_path" => a["path"] || a["name"]}}
+            "listFiles" -> {"Glob", %{"pattern" => a["path"] || "."}}
+            "search" -> {"Grep", %{"pattern" => a["query"] || a["command"]}}
+            _ -> {"Bash", %{"command" => a["command"]}}
+          end
+        end
+
+      _ ->
+        [{"Bash", %{"command" => item["command"]}}]
+    end
+  end
 
   defp decide(id) do
     fn allow, _memory ->

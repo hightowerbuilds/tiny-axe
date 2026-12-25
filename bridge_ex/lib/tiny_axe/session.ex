@@ -66,6 +66,7 @@ defmodule TinyAxe.Session do
       s.session
       |> Map.put(:partial, s.job && s.job.partial)
       |> Map.put(:approval, s.job && List.first(s.job.approvals) |> shown_approval())
+      |> Map.put(:steps, (s.job && s.job.steps) || [])
 
     s =
       if shown.state in ["done", "failed"],
@@ -84,7 +85,7 @@ defmodule TinyAxe.Session do
     agent = Map.fetch!(agents, s.session.provider)
     cli = s.session.cli
     task = Task.Supervisor.async_nolink(tasks, fn -> TinyAxe.Agent.run(agent, text, cli, me, %{folder: folder}) end)
-    s = %{s | job: %{task: task, os_pid: nil, text: text, waiter: waiter, partial: nil, folder: folder, approvals: []}}
+    s = %{s | job: %{task: task, os_pid: nil, text: text, waiter: waiter, partial: nil, folder: folder, approvals: [], steps: []}}
     {:reply, :ok, change(s, %{state: "working", pending: text, error: nil, updated: now()})}
   end
 
@@ -127,6 +128,12 @@ defmodule TinyAxe.Session do
   def handle_info({:agent_partial, pid, text}, %{job: %{task: %{pid: pid}} = job} = s) when is_binary(text),
     do: {:noreply, %{s | job: %{job | partial: text}}}
 
+  # Something the agent is doing, for the list the phone shows while it works (the last 40).
+  def handle_info({:agent_step, pid, tool, input}, %{job: %{task: %{pid: pid}} = job} = s) do
+    line = TinyAxe.Agents.Approvals.step(tool, input, job.folder)
+    {:noreply, %{s | job: %{job | steps: Enum.take(job.steps ++ [line], -40)}}}
+  end
+
   # Nobody answered in time, so the Runner denied it.
   def handle_info({:agent_approval_closed, pid, id}, %{job: %{task: %{pid: pid}} = job} = s) do
     s = %{s | job: %{job | approvals: Enum.reject(job.approvals, &(&1.id == id))}}
@@ -137,9 +144,19 @@ defmodule TinyAxe.Session do
   # The agent wants to use a tool and waits until the phone answers.
   def handle_info({:agent_approval, pid, request}, %{job: %{task: %{pid: pid}} = job} = s) do
     request = Map.merge(request, TinyAxe.Agents.Approvals.describe(request.tool, request.input, job.folder))
-    s = %{s | job: %{job | approvals: job.approvals ++ [request]}}
-    publish(s)
-    {:noreply, s}
+    folder = Enum.find(Store.folders(s.ctx.store), &(&1.id == Map.get(s.session, :folder)))
+
+    if folder && folder.ask == false do
+      # This folder is set on the computer to run without asking; the call is still logged.
+      send(request.reply, {:approval_answer, request.id, true, nil})
+      Store.audit(s.ctx.store, %{session: s.session.id, folder: job.folder, tool: request.tool,
+        summary: request.summary, allowed: true, auto: true})
+      {:noreply, s}
+    else
+      s = %{s | job: %{job | approvals: job.approvals ++ [request]}}
+      publish(s)
+      {:noreply, s}
+    end
   end
 
   def handle_info({ref, result}, %{job: %{task: %{ref: ref}}} = s) do

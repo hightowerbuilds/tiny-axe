@@ -34,6 +34,9 @@ export default function Session({ ask, session, haptics, onBack }: Props) {
   const [approval, setApproval] = useState<Approval | null>(null);
   const [answering, setAnswering] = useState(false);
   const [unconfirmed, setUnconfirmed] = useState(false);
+  // What the agent has done so far this turn ("read README.md", "run npm test").
+  const [steps, setSteps] = useState<string[]>([]);
+  const [allSteps, setAllSteps] = useState(false);
   const folder = useRef(session.folder);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState('');
@@ -74,6 +77,7 @@ export default function Session({ ask, session, haptics, onBack }: Props) {
       setTurns(reply.turns);
       setPending(reply.pending ?? '');
       setPartial(reply.state === 'working' ? reply.partial ?? '' : '');
+      setSteps(reply.state === 'working' ? reply.steps ?? [] : []);
       const asking = reply.state === 'working' ? reply.approval ?? null : null;
       setApproval(old => {
         if (asking && asking.call !== old?.call) { feedback('tick'); setUnconfirmed(false); }
@@ -117,6 +121,8 @@ export default function Session({ ask, session, haptics, onBack }: Props) {
         thread.current = reply.thread;
         setPending(text);
         setPartial('');
+        setSteps([]);
+        setAllSteps(false);
         setState('working');
         timer.current = setTimeout(() => void load(reply.thread), POLL_MS / 2);
       } else if (reply.kind === 'answer') {
@@ -196,6 +202,7 @@ export default function Session({ ask, session, haptics, onBack }: Props) {
             </View>)}
             {pending ? <View style={s.turn}>
               <Text style={s.prompt}><Text style={{ color: c.orange }}>❯ </Text>{pending}</Text>
+              {steps.length > 0 && <Steps steps={steps} all={allSteps} onMore={() => setAllSteps(true)} />}
               {partial ? <Markdown text={partial} /> : null}
               {approval ? <View accessibilityLiveRegion="polite" style={s.ask}>
                 <Text style={s.askHead}><Text style={{ color: c.amber }}>▲ </Text>{agent.toLowerCase()} wants to {verb(approval.tool)}</Text>
@@ -245,6 +252,21 @@ export default function Session({ ask, session, haptics, onBack }: Props) {
   );
 }
 
+// The last few things the agent did, newest last; the rest behind "earlier".
+const SHOWN_STEPS = 4;
+function Steps({ steps, all, onMore }: { steps: string[]; all: boolean; onMore: () => void }) {
+  const hidden = all ? 0 : Math.max(0, steps.length - SHOWN_STEPS);
+  return (
+    <View accessibilityLabel={'Steps so far: ' + steps.join(', ')} style={s.steps}>
+      {hidden > 0 && <Pressable accessibilityRole="button" accessibilityLabel={`Show ${hidden} earlier steps`} onPress={onMore} hitSlop={6}>
+        <Text style={s.stepMore}>+ {hidden} earlier</Text>
+      </Pressable>}
+      {steps.slice(hidden).map((step, i) =>
+        <Text key={hidden + i} numberOfLines={1} style={s.step}><Text style={{ color: c.faint }}>▸ </Text>{step}</Text>)}
+    </View>
+  );
+}
+
 // What the agent is asking to do, in a few words.
 function verb(tool: string) {
   if (tool === 'Bash') return 'run a command';
@@ -273,6 +295,9 @@ const s = StyleSheet.create({  flex: { flex: 1 },
   askSummary: { fontFamily: f.medium, fontSize: 13, color: c.text, backgroundColor: c.raised, borderRadius: 4, padding: 8 },
   askDetail: { maxHeight: 180 },
   askDetailText: { fontFamily: f.regular, fontSize: 12, lineHeight: 18, color: c.soft },
+  steps: { marginLeft: 17, gap: 2 },
+  step: { fontFamily: f.regular, fontSize: 12, lineHeight: 18, color: c.soft },
+  stepMore: { fontFamily: f.medium, fontSize: 12, lineHeight: 18, color: c.faint },
   askNote: { fontFamily: f.regular, fontSize: 12, lineHeight: 18, color: c.amber },
   askButtons: { flexDirection: 'row', justifyContent: 'space-between', marginTop: 4 },
   working: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingLeft: 17 },

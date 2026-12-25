@@ -262,6 +262,7 @@ test('Claude works in a project folder and asks before each edit', async ({ page
   await say(page, 'edit the readme');
   await expect(page.getByText('claude wants to edit a file')).toBeVisible();
   await expect(page.getByText('edit README.md', { exact: true })).toBeVisible();
+  await expect(page.getByLabel('Steps so far: read README.md')).toBeVisible();
   await expect(page.getByText(/- old line/)).toBeVisible();
 
   // It waits for you even after you leave, and the list says so.

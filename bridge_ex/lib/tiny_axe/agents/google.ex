@@ -57,6 +57,19 @@ defmodule TinyAxe.Agents.Google do
     end
   end
 
+  # A tool call as a step on the phone: reading and searching have their own wording.
+  def step(call) do
+    args = if is_map(call["rawInput"]), do: call["rawInput"], else: call["args"] || %{}
+    where = args["Path"] || args["AbsolutePath"] || get_in(List.wrap(call["locations"]), [Access.at(0), "path"])
+
+    case call["kind"] do
+      "read" -> {"Read", %{"file_path" => where || call["title"]}}
+      "search" -> {"Grep", %{"pattern" => args["Query"] || args["Pattern"] || call["title"]}}
+      "edit" when is_binary(where) -> {"Write", %{"file_path" => where}}
+      _ -> tool(call)
+    end
+  end
+
   def acp(%{"method" => "session/request_permission", "id" => id, "params" => p}, _memory, _turn) do
     {tool, input} = tool(p["toolCall"] || %{})
     options = List.wrap(p["options"])
@@ -96,7 +109,9 @@ defmodule TinyAxe.Agents.Google do
       update["sessionUpdate"] == "agent_message_chunk" ->
         text = get_in(update, ["content", "text"])
         if is_binary(text), do: if(memory[:tool], do: [:break, {:set, :tool, false}], else: []) ++ [{:append, text}], else: []
-      update["sessionUpdate"] == "tool_call" -> {:set, :tool, true}
+      update["sessionUpdate"] == "tool_call" ->
+        {tool, input} = step(update)
+        [{:set, :tool, true}, {:step, tool, input}]
       true -> []
     end
   end

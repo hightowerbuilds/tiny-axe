@@ -17,7 +17,9 @@ for await (const line of createInterface({ input: process.stdin })) {
   else if (m.method === 'session/prompt') {
     prompt = m.id;
     say('Writing notes.');
-    out({ method: 'session/update', params: { update: { sessionUpdate: 'tool_call', toolCallId: 'c1', kind: 'edit' } } });
+    out({ method: 'session/update', params: { update: { sessionUpdate: 'tool_call', toolCallId: 'r1', kind: 'read', title: 'File README.md',
+      locations: [{ path: process.cwd() + '/README.md' }] } } });
+    out({ method: 'session/update', params: { update: { sessionUpdate: 'tool_call', toolCallId: 'c1', kind: 'edit', args: { Path: process.cwd() + '/notes.txt' } } } });
     out({ method: 'session/request_permission', id: 'p1', params: { toolCall: { toolCallId: 'c1', kind: 'edit', name: 'write_file',
       content: [{ type: 'diff', path: process.cwd() + '/notes.txt', newText: 'apples\n' }] },
       options: [{ optionId: 'allow', name: 'Allow', kind: 'allow_once' }, { optionId: 'deny', name: 'Deny', kind: 'reject_once' }] } });

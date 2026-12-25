@@ -151,6 +151,29 @@ defmodule TinyAxe.Agents.Approvals do
 
   defp patch(_changes, _folder), do: {"change files", ""}
 
+  @doc "One short line for something the agent did, for the list the phone shows while it works."
+  def step(tool, input, folder) do
+    input = if is_map(input), do: input, else: %{}
+    path = fn key -> relative(input[key], folder) end
+
+    line =
+      case tool do
+        "Read" -> "read " <> path.("file_path")
+        "Glob" -> "find " <> to_string(input["pattern"])
+        "Grep" -> "search for " <> to_string(input["pattern"])
+        "Bash" -> "run " <> to_string(input["command"])
+        "WebSearch" -> "search the web for " <> to_string(input["query"])
+        "WebFetch" -> "fetch " <> to_string(input["url"])
+        "TodoWrite" -> "update its plan"
+        "Task" -> "start a helper: " <> to_string(input["description"])
+        _ -> describe(tool, input, folder).summary
+      end
+
+    line |> String.split("\n") |> hd() |> clip(160)
+  rescue
+    _ -> clip(to_string(tool), 160)
+  end
+
   defp diff(nil, new), do: lines(new, "+ ")
   defp diff(old, new), do: lines(old, "- ") <> "\n" <> lines(new, "+ ")
 

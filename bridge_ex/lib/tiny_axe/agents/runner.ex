@@ -15,6 +15,9 @@ defmodule TinyAxe.Agents.Runner do
   open instead: `input` is written to it at the start, `{:send, message}` writes one JSON line,
   and `:done` ends the run, since such a server doesn't exit on its own.
 
+  `{:step, tool, input}` reports something the agent is doing (reading a file, running a
+  command), which the phone lists while it works.
+
   Approvals: `{:ask, tool, input, respond}` shows the tool call on the phone and later runs
   `respond.(allow, memory)` for the actions that answer the CLI. Claude's approval tool asks
   the same way, with an `{:approval_ask, pid, tool, input}` message, and gets
@@ -187,6 +190,11 @@ defmodule TinyAxe.Agents.Runner do
 
   defp act({:ask, tool, input, respond}, r) when is_function(respond, 2), do: ask(r, tool, input, respond)
   defp act(:done, r), do: Map.put(r, :done, true)
+
+  defp act({:step, tool, input}, r) do
+    send(r.session, {:agent_step, self(), tool, input})
+    r
+  end
   defp act({:append, piece}, r) when is_binary(piece) and piece != "",
     do: %{r | text: [r.text | piece], size: r.size + byte_size(piece)}
 

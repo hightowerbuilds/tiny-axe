@@ -67,6 +67,7 @@ export async function exchange(pair: Pair, body: Request, controller: AbortContr
         : 'Can’t reach your computer. Check Wi-Fi and that the Tiny Axe bridge is running.');
     }
     if (res.status === 401) throw new Error('Sign in to this computer again and check that both clocks are right.');
+    if (res.status === 429) throw new Error('Your computer is turning away requests for a minute after too many failed ones. Try again shortly.');
     if (!res.ok) throw new Error('The Tiny Axe bridge isn’t answering. Check the pairing code.');
     const { packet } = open(await res.text(), pair.key);
     if (packet.type !== 'reply' || packet.requestId !== wire.slice(0, 48)) throw new Error('Unexpected response from your computer.');

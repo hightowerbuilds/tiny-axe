@@ -20,6 +20,8 @@ for await (const line of createInterface({ input: process.stdin })) {
     out({ id: m.id, result: { thread: { id: m.params.threadId ?? 'folder-thread' } } });
   else if (m.method === 'turn/start') {
     out({ id: m.id, result: { turn: { id: 'turn-1' } } });
+    out({ method: 'item/started', params: { item: { type: 'commandExecution', id: 'c1', command: "/bin/zsh -lc 'cat README.md'",
+      commandActions: [{ type: 'read', command: 'cat README.md', name: 'README.md', path: process.cwd() + '/README.md' }] } } });
     say('m1', 'Editing the README.');
     out({ method: 'item/tool/requestUserInput', id: 7, params: {} });
     out({ method: 'item/started', params: { item: { type: 'fileChange', id: 'f1',
