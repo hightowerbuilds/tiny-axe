@@ -1,11 +1,14 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import {
+  ActivityIndicator, Keyboard, KeyboardAvoidingView, LayoutAnimation, Platform, Pressable, ScrollView, StyleSheet, Text,
+  TextInput, View,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Thinking from './Thinking';
 import { colors as c, fonts as f, vibrate, type Feedback } from './theme';
 import { MAX_PROMPT, type SessionState, type Turn } from './protocol';
 import { providerColor, providerName, type Ask, type OpenSession } from './sessions';
-import { Button, Rule, Spinner, StateGlyph } from './Term';
+import { AsciiButton, Button, Rule, Spinner, StateGlyph } from './Term';
 
 type Props = {
   ask: Ask;
@@ -25,13 +28,15 @@ export default function Session({ ask, session, haptics, onBack }: Props) {
   const [pending, setPending] = useState('');
   const [sending, setSending] = useState(false);
   const [error, setError] = useState('');
-  const [viewport, setViewport] = useState(410);
+  // While typing, the message box takes over the screen above the keyboard.
+  const [writing, setWriting] = useState(false);
   const thread = useRef(session.id);
   const current = useRef(state);
   const alive = useRef(true);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const lastPrompt = useRef('');
   const list = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const input = useRef<React.ComponentRef<typeof TextInput>>(null);
 
   const feedback = (kind: Feedback) => { if (haptics) vibrate(kind); };
   const report = (message: string) => { setError(message); feedback('error'); };
@@ -77,6 +82,10 @@ export default function Session({ ask, session, haptics, onBack }: Props) {
   function clearHints() {
     setError('');
   }
+  function slide(next: boolean) {
+    LayoutAnimation.configureNext(LayoutAnimation.create(220, 'easeInEaseOut', 'opacity'));
+    setWriting(next);
+  }
   async function send() {
     if (!canSend || sending) return;
     const text = draft.trim();
@@ -84,6 +93,7 @@ export default function Session({ ask, session, haptics, onBack }: Props) {
     clearHints();
     setSending(true);
     feedback('press');
+    Keyboard.dismiss();
     try {
       const reply = await ask({ kind: 'chat', text, thread: thread.current, provider: session.provider, background: true });
       if (!alive.current || !reply) return;
@@ -117,8 +127,6 @@ export default function Session({ ask, session, haptics, onBack }: Props) {
     }
   }
 
-  const empty = !turns.length && !pending;
-  const subtitle = 'Type, or tap the keyboard’s mic to dictate. Send when it reads right.';
   const title = session.title || turns[0]?.prompt || pending || 'new session';
   return (
     <KeyboardAvoidingView style={s.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}
@@ -126,7 +134,8 @@ export default function Session({ ask, session, haptics, onBack }: Props) {
       <View style={s.header}>
         <View style={s.bar}>
           <Pressable accessibilityRole="button" accessibilityLabel="Back to sessions" hitSlop={10}
-            onPress={() => { feedback('tick'); onBack(); }} style={({ pressed }) => [s.back, pressed && { opacity: 0.6 }]}>
+            onPress={() => { feedback('tick'); Keyboard.dismiss(); onBack(); }}
+            style={({ pressed }) => [s.back, pressed && { opacity: 0.6 }]}>
             <Text style={s.backText}>‹ sessions</Text>
           </Pressable>
           <Text style={[s.agent, { color: providerColor[session.provider] }]}>● {agent.toLowerCase()}</Text>
@@ -138,14 +147,8 @@ export default function Session({ ask, session, haptics, onBack }: Props) {
         </View>
       </View>
       <Rule />
-      <View style={s.main} onLayout={e => setViewport(e.nativeEvent.layout.height)}>
-        {state === null ? <View style={s.hero}><ActivityIndicator color={c.orange} /><Text style={s.sub}>opening session…</Text></View>
-        : empty ? <View style={s.hero}>
-            {viewport > 75 && <Text style={s.heading}>
-              <Text style={{ color: c.orange }}>❯ </Text>what’s on your mind?<Cursor />
-            </Text>}
-            {viewport > 120 && <Text style={s.sub}>{subtitle}</Text>}
-          </View>
+      {!writing && <View style={s.main}>
+        {state === null ? <View style={s.hero}><ActivityIndicator color={c.orange} /></View>
         : <ScrollView ref={list} contentContainerStyle={s.messages}
             onContentSizeChange={() => list.current?.scrollToEnd({ animated: true })}>
             {turns.map((turn, i) => <View key={i} style={s.turn}>
@@ -158,42 +161,34 @@ export default function Session({ ask, session, haptics, onBack }: Props) {
               <Thinking />
             </View> : null}
           </ScrollView>}
-      </View>
+      </View>}
       {!!error && <View accessibilityLiveRegion="polite" style={s.note}>
         <Text style={[s.noteText, { color: c.red }]}>▲ {error}</Text>
         <Pressable hitSlop={12} onPress={clearHints} accessibilityRole="button" accessibilityLabel="Dismiss message">
           <Text style={s.dismiss}>✕</Text>
         </Pressable>
       </View>}
-      <View style={s.composer}>
-        <Text style={s.caret}>❯</Text>
+      <View style={[s.composer, writing && s.open]}>
         <TextInput testID="draft" value={draft} onChangeText={text => { setDraft(text); if (error) setError(''); }}
-          multiline editable={!sending} placeholder={working ? agent.toLowerCase() + ' is working · you can type the next message'
-            : 'message ' + agent.toLowerCase() + '…'}
+          ref={input} onFocus={() => slide(true)}
+          // Wait a beat, so a tap on Send lands before the box moves back down.
+          onBlur={() => setTimeout(() => { if (alive.current && !input.current?.isFocused()) slide(false); }, 120)}
+          multiline editable={!sending} scrollEnabled={writing} placeholder={'message ' + agent.toLowerCase()}
           placeholderTextColor={c.faint} selectionColor={c.orange} keyboardAppearance="dark"
-          accessibilityLabel={'Message ' + agent} style={s.input} />
-        <Pressable accessibilityRole="button" accessibilityLabel="Send" disabled={!canSend} onPress={() => void send()}
-          hitSlop={8} style={({ pressed }) => [s.send, !canSend && s.sendOff, pressed && { opacity: 0.75 }]}>
-          {sending ? <ActivityIndicator color={c.onOrange} size="small" />
-            : <Text style={[s.sendText, !canSend && { color: c.faint }]}>↑</Text>}
-        </Pressable>
+          accessibilityLabel={'Message ' + agent} style={[s.input, writing && s.inputOpen]} />
+        <View style={[s.actions, writing && s.actionsOpen]}>
+          {writing && <AsciiButton word="done" motion="sink" size={9} accessibilityLabel="Hide keyboard"
+            onPress={() => Keyboard.dismiss()} />}
+          {draft.length > MAX_PROMPT && <Text style={s.over}>{draft.length.toLocaleString()} / 12,000</Text>}
+          <AsciiButton word="send" motion="rise" tone="accent" size={writing ? 9 : 7} accessibilityLabel="Send"
+            disabled={!canSend} busy={sending} onPress={() => void send()} />
+        </View>
       </View>
-      {draft.length > MAX_PROMPT && <Text style={[s.noteText, s.over]}>Keep it under 12,000 characters.</Text>}
     </KeyboardAvoidingView>
   );
 }
 
-function Cursor() {
-  const [on, setOn] = useState(true);
-  useEffect(() => {
-    const timer = setInterval(() => setOn(v => !v), 530);
-    return () => clearInterval(timer);
-  }, []);
-  return <Text style={{ color: on ? c.orange : 'transparent' }}>▌</Text>;
-}
-
-const s = StyleSheet.create({
-  flex: { flex: 1 },
+const s = StyleSheet.create({  flex: { flex: 1 },
   header: { paddingHorizontal: 16, paddingTop: 6, paddingBottom: 10, gap: 8 },
   bar: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 30 },
   back: { paddingVertical: 4, marginRight: 'auto' },
@@ -201,8 +196,7 @@ const s = StyleSheet.create({
   agent: { fontFamily: f.medium, fontSize: 13 },
   title: { flex: 1, fontFamily: f.strong, fontSize: 15, color: c.text },
   main: { flex: 1, overflow: 'hidden', minHeight: 0 },
-  hero: { flex: 1, justifyContent: 'center', paddingHorizontal: 22, gap: 10 },
-  heading: { fontFamily: f.strong, fontSize: 19, color: c.text, lineHeight: 28 },
+  hero: { flex: 1, justifyContent: 'center', alignItems: 'center' },
   sub: { color: c.muted, fontFamily: f.regular, fontSize: 13, lineHeight: 20 },
   messages: { paddingHorizontal: 16, paddingTop: 16, paddingBottom: 24, gap: 22 },
   turn: { gap: 8 },
@@ -211,14 +205,15 @@ const s = StyleSheet.create({
   working: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingLeft: 17 },
   note: { marginHorizontal: 18, flexDirection: 'row', alignItems: 'center', gap: 12, marginVertical: 6 },
   noteText: { flex: 1, color: c.muted, fontSize: 12, fontFamily: f.medium, lineHeight: 18 },
-  over: { marginHorizontal: 18, flex: 0 },
   dismiss: { fontFamily: f.medium, fontSize: 15, color: c.muted, paddingHorizontal: 4 },
   composer: { borderColor: c.line, borderWidth: 1, backgroundColor: c.frame, marginHorizontal: 14, marginTop: 6, marginBottom: 10,
     borderRadius: 8, paddingLeft: 14, paddingRight: 6, paddingVertical: 6, flexDirection: 'row', alignItems: 'flex-end', gap: 10 },
-  caret: { fontFamily: f.strong, fontSize: 15, color: c.orange, width: 14, textAlign: 'center', paddingBottom: 9 },
-  input: { flex: 1, fontFamily: f.regular, color: c.text, fontSize: 15, lineHeight: 21, maxHeight: 140,
+  open: { flex: 1, flexDirection: 'column', alignItems: 'stretch', marginTop: 10, paddingRight: 10, paddingBottom: 10,
+    borderColor: c.orange },
+  input: { flex: 1, fontFamily: f.regular, color: c.text, fontSize: 15, lineHeight: 21, maxHeight: 79,
     paddingTop: 8, paddingBottom: 8, outlineWidth: 0 },
-  send: { width: 38, height: 38, borderRadius: 19, backgroundColor: c.orange, alignItems: 'center', justifyContent: 'center' },
-  sendOff: { backgroundColor: c.raised },
-  sendText: { fontFamily: f.strong, fontSize: 18, color: c.onOrange },
+  inputOpen: { maxHeight: undefined, fontSize: 17, lineHeight: 25, textAlignVertical: 'top' },
+  actions: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  actionsOpen: { justifyContent: 'space-between', marginTop: 'auto' },
+  over: { fontFamily: f.medium, fontSize: 12, color: c.red },
 });

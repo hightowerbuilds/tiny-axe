@@ -59,7 +59,7 @@ async function open(page: Page) {
   await expect(page.getByText('▸ Test Mac')).toBeVisible();
   await page.getByRole('button', { name: 'New session' }).tap();
   await page.getByRole('button', { name: 'Claude', exact: true }).tap();
-  await expect(page.getByText('what’s on your mind?')).toBeVisible();
+  await expect(page.getByLabel('Message Claude')).toBeVisible();
 }
 
 // Type a message the way the keyboard (or its dictation) would, then send it.
@@ -75,8 +75,8 @@ test.describe('sessions', () => {
   test('type a message, send it, and pick the session up again later', async ({ page }) => {
     const box = page.getByLabel('Message Claude');
     const send = page.getByLabel('Send', { exact: true });
-    await expect(page.getByText(/keyboard’s mic to dictate/)).toBeVisible();
-    await expect(page.getByTestId('mic')).toHaveCount(0);
+    await expect(page.getByText('what’s on your mind?')).toHaveCount(0);
+    await expect(page.getByText(/keyboard/i)).toHaveCount(0);
     await expect(send).toBeDisabled();
     await box.fill('   ');
     await expect(send).toBeDisabled();
@@ -85,6 +85,16 @@ test.describe('sessions', () => {
     await send.tap();
     await expect(page.getByText('Reply to First message')).toBeVisible();
     await expect(box).toHaveValue('');
+    await expect(page.getByLabel('Hide keyboard')).toHaveCount(0);
+    // Typing opens the box over the conversation; done puts it back at the bottom.
+    await box.focus();
+    await expect(page.getByLabel('Hide keyboard')).toBeVisible();
+    await expect(page.getByText('Reply to First message')).toHaveCount(0);
+    const open = (await box.boundingBox())!;
+    expect(open.y).toBeLessThan(200);
+    await page.getByLabel('Hide keyboard').tap();
+    await expect(page.getByText('Reply to First message')).toBeVisible();
+    expect((await box.boundingBox())!.y).toBeGreaterThan(600);
     await say(page, 'Second message');
     await expect(page.getByText('Reply to Second message')).toBeVisible();
     await page.getByLabel('Back to sessions').tap();
