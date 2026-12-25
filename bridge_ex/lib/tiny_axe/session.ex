@@ -22,6 +22,8 @@ defmodule TinyAxe.Session do
 
   def info(pid), do: GenServer.call(pid, :info)
   def view(pid), do: GenServer.call(pid, :view)
+  @doc "The same as `view`, without counting as someone having looked: the computer's own screen uses it."
+  def peek(pid), do: GenServer.call(pid, :peek)
   def start_job(pid, text, waiter, folder \\ nil), do: GenServer.call(pid, {:start, text, waiter, folder})
   @doc "Answers the agent's waiting tool call. Returns `:ok` or `{:error, message}`."
   def answer(pid, call, allow), do: GenServer.call(pid, {:answer, call, allow})
@@ -66,11 +68,7 @@ defmodule TinyAxe.Session do
   # The reply written so far rides along while the agent works. It is kept in memory only:
   # the saved turn is the finished answer.
   def handle_call(:view, _from, s) do
-    shown =
-      s.session
-      |> Map.put(:partial, s.job && s.job.partial)
-      |> Map.put(:approval, s.job && List.first(s.job.approvals) |> shown_approval())
-      |> Map.put(:steps, (s.job && s.job.steps) || [])
+    shown = shown(s)
 
     s =
       if shown.state in ["done", "failed"],
@@ -79,6 +77,8 @@ defmodule TinyAxe.Session do
 
     {:reply, shown, s}
   end
+
+  def handle_call(:peek, _from, s), do: {:reply, shown(s), s}
 
   def handle_call({:start, _text, _waiter, _folder}, _from, %{job: job} = s) when job != nil,
     do: {:reply, {:error, "This session is still working."}, s}
@@ -268,6 +268,13 @@ defmodule TinyAxe.Session do
         created: Map.get(x, :created) || x.updated, archived: Map.get(x, :archived),
         order: {x.updated, System.unique_integer([:monotonic])}}
     end)
+  end
+
+  defp shown(s) do
+    s.session
+    |> Map.put(:partial, s.job && s.job.partial)
+    |> Map.put(:approval, s.job && List.first(s.job.approvals) |> shown_approval())
+    |> Map.put(:steps, (s.job && s.job.steps) || [])
   end
 
   defp shown_approval(nil), do: nil

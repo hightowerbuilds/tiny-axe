@@ -19,9 +19,14 @@ defmodule TinyAxe.Limiter do
   @doc "Counts a request from `ip` that couldn't be opened."
   def failed(limiter, ip), do: GenServer.cast(limiter, {:failed, ip})
 
+  @doc "Notes that a phone at `ip` was just answered."
+  def seen(limiter, ip), do: GenServer.cast(limiter, {:seen, ip})
+  @doc "Phones answered since the bridge started, the latest first: `%{address, seen}`."
+  def phones(limiter), do: GenServer.call(limiter, :phones)
+
   @impl true
   def init(limits) do
-    {:ok, %{requests: Map.get(limits, :requests, 600), failures: Map.get(limits, :failures, 20), window: nil, counts: %{}}}
+    {:ok, %{phones: %{}, requests: Map.get(limits, :requests, 600), failures: Map.get(limits, :failures, 20), window: nil, counts: %{}}}
   end
 
   @impl true
@@ -32,7 +37,14 @@ defmodule TinyAxe.Limiter do
     {:reply, if(n + 1 > s.requests or f >= s.failures, do: :limited, else: :ok), s}
   end
 
+  def handle_call(:phones, _from, s) do
+    phones = for {ip, at} <- s.phones, do: %{address: ip |> :inet.ntoa() |> to_string(), seen: at}
+    {:reply, Enum.sort_by(phones, & &1.seen, :desc), s}
+  end
+
   @impl true
+  def handle_cast({:seen, ip}, s), do: {:noreply, put_in(s.phones[ip], System.system_time(:millisecond))}
+
   def handle_cast({:failed, ip}, s) do
     s = roll(s)
     {:noreply, update_in(s.counts[ip], fn

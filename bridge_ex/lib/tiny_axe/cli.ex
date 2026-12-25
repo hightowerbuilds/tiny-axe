@@ -2,7 +2,8 @@ defmodule TinyAxe.CLI do
   @moduledoc """
   Starts the bridge on this computer's private address and prints the pairing code, like
   `npm run bridge` did. Flags: `--show-code` prints the code again, `--new-code` makes a new
-  key and signs out every phone.
+  key and signs out every phone. `--background` is how the terminal app starts it: the code
+  is never printed, because its output goes to a log.
 
   Project folders, which the phone can choose too (inside your home folder): `--allow <folder>` lets phones start
   sessions there, with every edit and command waiting for the phone; `--trust <folder>` does
@@ -31,7 +32,7 @@ defmodule TinyAxe.CLI do
       System.halt(1)
     end
 
-    port = String.to_integer(System.get_env("TINY_AXE_PORT") || "8787")
+    port = port()
     {:ok, ip_tuple} = :inet.parse_ipv4strict_address(String.to_charlist(ip))
 
     # Checked before anything else, so a second copy never touches the key or the saved sessions.
@@ -75,9 +76,13 @@ defmodule TinyAxe.CLI do
 
     port = Bridge.port(TinyAxe.Main)
     pairing = "tinyaxe:1:#{ip}:#{port}:#{key}"
+    TinyAxe.Daemon.started(%{address: ip, port: port, name: name})
     IO.puts("Tiny Axe bridge on #{name} (#{ip}:#{port})")
 
     cond do
+      "--background" in args ->
+        :ok
+
       created ->
         IO.puts("New pairing code. On your phone, open Tiny Axe and scan it once. Keep it private.")
         show(pairing)
@@ -157,7 +162,10 @@ defmodule TinyAxe.CLI do
   end
 
   @doc "A QR code drawn with half blocks, two modules per character, dark on a white background."
-  def qr(text) do
+  def qr(text), do: text |> qr_rows() |> Enum.map_join("\n", &("\e[47m\e[30m" <> &1 <> "\e[0m"))
+
+  @doc "The same, as plain rows of half blocks, for a screen that colors them itself."
+  def qr_rows(text) do
     rows = text |> EQRCode.encode() |> Map.fetch!(:matrix) |> Tuple.to_list() |> Enum.map(&Tuple.to_list/1)
     width = length(hd(rows)) + 4
     blank = List.duplicate(0, width)
@@ -165,20 +173,22 @@ defmodule TinyAxe.CLI do
 
     rows
     |> Enum.chunk_every(2, 2, [blank])
-    |> Enum.map_join("\n", fn [top, bottom] ->
-      line =
-        Enum.zip_with(top, bottom, fn
-          1, 1 -> "█"
-          1, 0 -> "▀"
-          0, 1 -> "▄"
-          0, 0 -> " "
-        end)
-
-      "\e[47m\e[30m" <> Enum.join(line) <> "\e[0m"
+    |> Enum.map(fn [top, bottom] ->
+      Enum.zip_with(top, bottom, fn
+        1, 1 -> "█"
+        1, 0 -> "▀"
+        0, 1 -> "▄"
+        0, 0 -> " "
+      end)
+      |> Enum.join()
     end)
   end
 
-  defp local_ip do
+  @doc "The port bridges listen on."
+  def port, do: String.to_integer(System.get_env("TINY_AXE_PORT") || "8787")
+
+  @doc "This computer's private address, or nil."
+  def local_ip do
     {:ok, ifaces} = :inet.getifaddrs()
     ifaces = Enum.map(ifaces, fn {name, opts} -> {List.to_string(name), opts} end)
     {first, rest} = Enum.split_with(ifaces, fn {name, _} -> name in @preferred end)

@@ -87,8 +87,7 @@ then:
 
 ```sh
 npm ci
-claude auth status
-npm run bridge
+npm run tui
 ```
 
 The bridge is written in Elixir (`bridge_ex/`), so a crash in one session
@@ -98,11 +97,26 @@ compiles it. The older Node bridge still runs with `npm run bridge:node`
 while the Elixir one settles in; both use the same key, so phones stay signed
 in either way.
 
-The first run prints a QR code and a line starting with `tinyaxe:1:`. On the
-phone, tap **scan code** (or copy the line and tap **paste code**). That signs
+This opens **Tiny Axe in the terminal** (`bin/tiny-axe`). It starts the bridge in the
+background, or connects to the one already running, and has four screens:
+
+| Screen | What it's for |
+| --- | --- |
+| **activity** | Watch the open sessions: what each agent is doing, its reply as it is written, what is waiting for your OK on the phone, and the latest approvals. |
+| **phone** | The QR code to sign a phone in, `c` to copy the code, `n` for a new code that signs every phone out, and the phones that have connected. |
+| **agents** | Which agents are installed and signed in. Enter runs the agent's own sign-in or installer, then comes back. |
+| **folders** | Where agents may work. Add or remove a folder, and switch between full access and asking first. |
+
+Move with the arrow keys, Tab or 1 to 4. `r` restarts the bridge, `x` stops it and `q` quits.
+Quitting leaves the bridge running, so phones stay connected; after the computer restarts, open
+Tiny Axe once to start it again. Prompting happens only on the phone.
+
+On the first run, open the phone app and tap **scan code** (or press `c` and tap **paste code**). That signs
 the phone in to this computer for good: the bridge saves its key in
 `~/.tiny-axe/bridge-key`, readable only by your user, and later runs reuse it,
 so the phone reconnects on its own.
+
+The same can be done with commands, for scripts or a computer without a screen:
 
 | Command | What it does |
 | --- | --- |
@@ -211,7 +225,7 @@ npm run bundle:ios
 ```
 
 The Node tests use local loopback and mock replies. `npm run test:bridge` runs
-the Elixir bridge's tests, including TweetNaCl compatibility, restarts and
+the Elixir bridge's tests and the terminal app's, including TweetNaCl compatibility, restarts and
 crashed sessions. The touchscreen tests
 start the Elixir bridge with fake agents (`TINY_AXE_BRIDGE=node` uses the
 older Node bridge instead), pair the page with it and use Chrome

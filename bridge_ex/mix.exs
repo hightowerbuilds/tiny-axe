@@ -13,7 +13,7 @@ defmodule TinyAxe.MixProject do
 
   # Bridges are started by `mix tiny_axe.bridge` or by the tests, not when the app boots.
   def application do
-    [extra_applications: [:logger, :crypto] ++ if(Mix.env() == :test, do: [:inets], else: [])]
+    [extra_applications: [:logger, :crypto, :inets]]
   end
 
   defp deps do

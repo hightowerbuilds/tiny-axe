@@ -1,0 +1,48 @@
+#!/bin/sh
+# Tiny Axe on this computer: connect your phone, sign in to agents, choose folders and watch
+# them work. The bridge it starts keeps running after you quit.
+set -u
+
+# Where the repository is, even when this is run through a link.
+self=$0
+while [ -L "$self" ]; do
+  link=$(readlink "$self")
+  case $link in /*) self=$link ;; *) self=$(dirname "$self")/$link ;; esac
+done
+cd "$(dirname "$self")/../bridge_ex" || exit 1
+
+if ! command -v mix >/dev/null 2>&1; then
+  echo "Tiny Axe needs Elixir 1.19 or later. On a Mac: brew install elixir" >&2
+  exit 1
+fi
+if ! [ -t 0 ] || ! [ -t 1 ]; then
+  echo "Run tiny-axe in a terminal window." >&2
+  exit 1
+fi
+{ mix deps.get && mix compile; } >/dev/null 2>&1 || { mix deps.get && mix compile || exit 1; }
+
+TINY_AXE_RUN=$(mktemp) || exit 1
+export TINY_AXE_RUN
+saved=$(stty -g)
+restore() { stty "$saved"; printf '\033[0m\033[?25h'; }
+trap 'restore; rm -f "$TINY_AXE_RUN"' EXIT
+trap 'exit 1' HUP TERM
+
+while :; do
+  # Keys arrive one at a time and unprinted; Ctrl+C is a key too.
+  stty -icanon -echo -isig -ixon min 1
+  mix tiny_axe.tui
+  code=$?
+  restore
+  # 10: run a command here (an agent's own sign-in, or its installer), then come back.
+  [ "$code" = 10 ] || break
+  command=$(cat "$TINY_AXE_RUN")
+  printf '\n$ %s\n\n' "$command"
+  PATH="$HOME/.local/bin:$HOME/.bun/bin:$PATH" sh -c "$command"
+  printf '\nPress Enter to go back to Tiny Axe. '
+  read -r _
+  export TINY_AXE_TAB=agents
+done
+# After a crash the other screen may still be up.
+[ "$code" = 0 ] || printf '\033[?1049l'
+exit "$code"

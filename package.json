@@ -16,6 +16,7 @@
     "ios:update": "npx --yes eas-cli@latest update --channel preview --environment preview --platform ios --auto",
     "web": "expo start --web",
     "bridge": "cd bridge_ex && mix deps.get >/dev/null && elixir --erl +Bd -S mix tiny_axe.bridge",
+    "tui": "./bin/tiny-axe",
     "bridge:node": "node bridge/main.ts",
     "test:bridge": "cd bridge_ex && mix deps.get >/dev/null && mix test",
     "typecheck": "tsc --noEmit",

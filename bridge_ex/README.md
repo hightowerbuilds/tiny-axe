@@ -14,6 +14,8 @@ and uses the same key file, so phones don't need to sign in again.
 
 | Module | Job |
 | --- | --- |
+| `TinyAxe.TUI`, `TUI.Model`, `TUI.View`, `TUI.Text` | The terminal app, started by `bin/tiny-axe`. |
+| `TinyAxe.Daemon`, `TinyAxe.Client` | The bridge in the background, and talking to it from this computer. |
 | `TinyAxe.CLI` | Picks the private address, prints the pairing code and starts a bridge. |
 | `TinyAxe.Bridge` | One bridge's supervisor. Children restart `:rest_for_one`. |
 | `TinyAxe.Router` | `POST /v1/chat`: opens the request, checks replays, dispatches, seals the reply. |

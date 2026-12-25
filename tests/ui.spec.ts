@@ -110,7 +110,7 @@ test.use({ permissions: ['clipboard-read', 'clipboard-write'] });
 
 async function open(page: Page) {
   await page.goto('/');
-  await expect(page.getByText('npm run bridge')).toBeVisible({ timeout: 60000 });
+  await expect(page.getByText('npm run tui')).toBeVisible({ timeout: 60000 });
   await expect(page.getByText(/demo/i)).toHaveCount(0);
   await pair(page);
   await expect(page.getByText('no sessions yet')).toBeVisible();
@@ -251,7 +251,7 @@ test('Claude works in a project folder and asks before each edit', async ({ page
   test.skip(!elixir, 'Only the Elixir bridge has project folders.');
   const studio = await startBridge(page, 'Test Studio', true);
   await page.goto('/');
-  await expect(page.getByText('npm run bridge')).toBeVisible({ timeout: 60000 });
+  await expect(page.getByText('npm run tui')).toBeVisible({ timeout: 60000 });
   await pair(page, studio);
   await expect(page.getByText('▸ Test Studio')).toBeVisible();
   await page.getByRole('button', { name: 'New session' }).tap();
@@ -286,7 +286,7 @@ test('Codex asks before editing in a project folder too', async ({ page }) => {
   test.skip(!elixir, 'Only the Elixir bridge has project folders.');
   const studio = await startBridge(page, 'Test Studio', true);
   await page.goto('/');
-  await expect(page.getByText('npm run bridge')).toBeVisible({ timeout: 60000 });
+  await expect(page.getByText('npm run tui')).toBeVisible({ timeout: 60000 });
   await pair(page, studio);
   await page.getByRole('button', { name: 'New session' }).tap();
   await page.getByRole('button', { name: 'Codex', exact: true }).tap();

@@ -27,6 +27,8 @@ defmodule TinyAxe.Store do
   @doc "Records a decision on a tool call: who allowed or denied what, and when."
   def audit(store, entry), do: GenServer.call(store, {:audit, entry})
   def audit_log(store, session), do: GenServer.call(store, {:audit_log, session})
+  @doc "The latest decisions in every session, newest first."
+  def recent_audit(store, count), do: GenServer.call(store, {:recent_audit, count})
 
   @max_dogears 500
 
@@ -215,6 +217,13 @@ defmodule TinyAxe.Store do
     for {id, n} <- Enum.with_index((saved -- named) ++ named), do: run(db, "UPDATE dogears SET pos = ?2 WHERE id = ?1", [id, n])
     :ok = Sqlite3.execute(db, "COMMIT")
     {:reply, :ok, db}
+  end
+
+  def handle_call({:recent_audit, count}, _from, db) do
+    rows = all(db, "SELECT at, session, tool, summary, allowed, auto FROM audit ORDER BY at DESC, rowid DESC LIMIT ?1", [count])
+
+    {:reply, Enum.map(rows, fn [at, session, tool, summary, allowed, auto] ->
+      %{at: at, thread: session, tool: tool, summary: summary, allowed: allowed == 1, auto: auto == 1} end), db}
   end
 
   defp add_column(db, table, column, type) do

@@ -64,10 +64,10 @@ export default function Pairing({ onAdd, haptics, first }: Props) {
     <View style={s.box}>
       {first ? <>
         <Text style={s.body}>Agents run on your own computer (macOS or Linux) with your own subscriptions. In the Tiny Axe folder there, run:</Text>
-        <Code>npm run bridge</Code>
-        <Text style={s.body}>Stay on the same Wi-Fi or private VPN, then {camera ? 'scan the QR code or paste' : 'paste'} the code it prints. You only do this once per computer.</Text>
+        <Code>npm run tui</Code>
+        <Text style={s.body}>Stay on the same Wi-Fi or private VPN, then {camera ? 'scan the QR code or paste' : 'paste'} the code on its phone screen. You only do this once per computer.</Text>
       </> : <Text style={s.body}>
-        On the other computer, run <Text style={s.strong}>npm run bridge</Text> (add <Text style={s.strong}>-- --show-code</Text> if it was set up before), then {camera ? 'scan or paste' : 'paste'} its code.
+        On the other computer, run <Text style={s.strong}>npm run tui</Text>, open its <Text style={s.strong}>phone</Text> screen, then {camera ? 'scan or paste' : 'paste'} the code.
       </Text>}
       {error ? <Text accessibilityLiveRegion="polite" style={[s.body, { color: c.red }]}>▲ {error}</Text> : null}
       {scanning && <View style={s.camera}>

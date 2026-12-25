@@ -66,6 +66,28 @@ Partial replies are kept in memory only; the saved turn is the finished answer. 
 additions: `events` (protocol v2, below), `folders` (agent access) and `audit` (approved tool
 calls, for the security pass).
 
+## The terminal app
+
+`bin/tiny-axe` (`npm run tui`) sets the bridge up and shows what it is doing. It never prompts an
+agent. It is a separate program from the bridge and talks to it as a phone does, with the key
+saved on this computer (`TinyAxe.Client`), so it works the same whether it started the bridge or
+found one running.
+
+- **`TinyAxe.Daemon`** starts the bridge with `nohup`, so it outlives the app and its terminal.
+  A running bridge writes its process id and address to `~/.tiny-axe/bridge.json`; its output
+  goes to `bridge.log`, which never holds the code. Starting one ends any that no longer answers,
+  such as after a change of network. It does not start at login yet.
+- **`TinyAxe.TUI`** is the loop. `TUI.Model` turns keys and news into a new model and a list of
+  things to do, and `TUI.View` turns the model into lines; both are pure, so the tests press keys
+  and read screens without a terminal. No libraries.
+- **The launcher** puts the terminal in raw mode and restores it even after a crash. To sign in to
+  an agent, the app exits with code 10, the launcher runs that agent's own command in the
+  terminal, then starts the app again.
+- **`activity {thread}`** gives it every open session, one of them in full, the latest approvals
+  and the phones that connected. Unlike `session`, it doesn't clear "done" or "needs you".
+  `close-folder {id}` takes a folder off the list.
+- Text from agents is stripped of escape codes and control characters before it is drawn.
+
 ## Agent adapters
 
 Each agent is a module implementing `TinyAxe.Agent`:
@@ -140,7 +162,7 @@ A session in History refuses new messages until it is restored. `rename {thread,
 `title`, `updated` and, in History, `ended`. The phone checks a working session every second; `session`
 carries `partial` while the agent writes and `approval` while it waits for you.
 `ready.features` lists what the bridge supports (`sessions`, `providers`, `background`,
-`folders`, `approvals`, `history`, `rename`, `dogears`, `browse`).
+`folders`, `approvals`, `history`, `rename`, `dogears`, `browse`, `activity`).
 
 **Dog ears** are pieces of replies saved with the axe, plus the headings that group them into
 an outline. `dogears` lists them in order; `dogear {thread, text}` saves a piece,
@@ -229,7 +251,7 @@ other folder in the home folder, or **just chat**. `browse {path}` lists the fol
 (`TinyAxe.Folders`), and `open-folder {path, ask}` adds one to the saved list. The home folder
 itself, hidden folders and `~/Library` are refused, and links are resolved first, so none leads
 outside. The computer can manage the same list with `--allow`, `--trust`, `--remove` and
-`--folders`, and may allow folders outside the home folder. `--remove` is only on the computer.
+`--folders`, and may allow folders outside the home folder. The phone app has no way to remove one yet.
 
 Each folder is set to one of two ways of working:
 

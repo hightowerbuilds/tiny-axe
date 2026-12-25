@@ -41,6 +41,8 @@ defmodule TinyAxe.Router do
     with {:ok, wire, conn} <- read(conn),
          {:ok, nonce, %{"type" => "request", "time" => time} = packet} <- Protocol.open(wire, ctx.key),
          :ok <- Replay.check(ctx.replay, nonce, time) do
+      # The computer's own screen speaks this protocol too, and isn't a phone.
+      unless match?(%{"from" => "computer"}, packet["body"]), do: TinyAxe.Limiter.seen(ctx.limiter, conn.remote_ip)
       body = dispatch(ctx, packet["body"])
       send_resp(conn, 200, Protocol.seal(%{type: "reply", requestId: nonce, body: body}, ctx.key))
     else
@@ -59,7 +61,7 @@ defmodule TinyAxe.Router do
 
   defp dispatch(ctx, %{"kind" => "ping"}),
     do: %{kind: "ready", host: ctx.host,
-      features: ["sessions", "providers", "background", "folders", "approvals", "history", "rename", "dogears", "browse"]}
+      features: ["sessions", "providers", "background", "folders", "approvals", "history", "rename", "dogears", "browse", "activity"]}
 
   defp dispatch(ctx, %{"kind" => "sessions"}),
     do: %{kind: "sessions", host: ctx.host, sessions: summaries(ctx, Sessions.list(ctx))}
@@ -131,6 +133,23 @@ defmodule TinyAxe.Router do
   # The phone sees each folder's name and where it is, written from your home folder.
   defp dispatch(ctx, %{"kind" => "folders"}) do
     %{kind: "folders", folders: Enum.map(TinyAxe.Store.folders(ctx.store), &shown_folder/1)}
+  end
+
+  defp dispatch(ctx, %{"kind" => "close-folder", "id" => id}) when is_binary(id) do
+    folder = Enum.find(TinyAxe.Store.folders(ctx.store), &(&1.id == id))
+    if folder, do: TinyAxe.Store.remove_folder(ctx.store, folder.path)
+    dispatch(ctx, %{"kind" => "folders"})
+  end
+
+  # What the computer's own screen shows: every open session, one of them in full, the latest
+  # decisions and the phones that have connected. Unlike `session`, it marks nothing as seen.
+  defp dispatch(ctx, %{"kind" => "activity"} = body) do
+    list = Sessions.list(ctx)
+    pid = Enum.any?(list, &(&1.id == body["thread"])) && Sessions.find(ctx, body["thread"])
+
+    %{kind: "activity", host: ctx.host, sessions: summaries(ctx, list), phones: TinyAxe.Limiter.phones(ctx.limiter),
+      audit: TinyAxe.Store.recent_audit(ctx.store, 30)}
+    |> maybe(:session, if(is_pid(pid), do: activity(ctx, safe(fn -> Session.peek(pid) end))))
   end
 
   # Looking for a project folder on this computer, and opening one for agents. `ask: false` is
@@ -241,6 +260,18 @@ defmodule TinyAxe.Router do
     list = for d <- TinyAxe.Store.dogears(ctx.store), do: Map.reject(d, fn {_, v} -> v in [nil, false] end)
     %{kind: "dogears", dogears: list}
   end
+
+  defp activity(ctx, %{} = s) do
+    last = List.last(s.turns) || %{prompt: nil, answer: nil}
+
+    %{thread: s.id, provider: s.provider, title: s.title, state: s.state, steps: s.steps, prompt: s.pending || last.prompt}
+    |> maybe(:answer, if(s.pending, do: s.partial, else: last.answer))
+    |> maybe(:folder, folder_names(ctx)[s[:folder]])
+    |> maybe(:approval, s.approval)
+    |> maybe(:error, s.error)
+  end
+
+  defp activity(_ctx, _), do: nil
 
   defp shown_folder(f), do: %{id: f.id, name: f.name, path: TinyAxe.Folders.tilde(f.path), ask: f.ask}
 
