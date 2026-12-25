@@ -4,10 +4,50 @@ on: [push, pull_request, workflow_dispatch]
 permissions:
   contents: read
 
+# A newer push to the same branch replaces the run before it.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  OTP: "28"
+  ELIXIR: "1.19"
+
 jobs:
+  # The bridge and the relay, each with its own tests.
+  elixir:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        project: [bridge_ex, relay]
+    defaults:
+      run:
+        working-directory: ${{ matrix.project }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: erlef/setup-beam@v1
+        with:
+          otp-version: ${{ env.OTP }}
+          elixir-version: ${{ env.ELIXIR }}
+      # The bridge's encryption is tested against the phone's own code.
+      - if: matrix.project == 'bridge_ex'
+        uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+      - if: matrix.project == 'bridge_ex'
+        run: npm ci
+        working-directory: .
+      - run: mix deps.get
+      - run: mix test
+
   app:
-    runs-on: macos-latest
-    timeout-minutes: 15
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v6
         with:
@@ -19,6 +59,26 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
-      - run: npx playwright install chromium
-      - run: npm run test:ui
       - run: npm run bundle:ios
+
+  # The phone's screens in a browser, against the real bridge and relay with stand-in agents.
+  screens:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+      - uses: erlef/setup-beam@v1
+        with:
+          otp-version: ${{ env.OTP }}
+          elixir-version: ${{ env.ELIXIR }}
+      - run: npm ci
+      # Built once here, so the tests don't each wait for it.
+      - run: (cd bridge_ex && mix deps.get && mix compile) && (cd relay && mix deps.get && mix compile)
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:ui

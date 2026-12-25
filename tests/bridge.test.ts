@@ -73,6 +73,8 @@ test('lists sessions newest first and returns each one’s history', async t => 
   const first = await api.request({ kind: 'chat', text: '  Plan the   roof\nschedule ' });
   const second = await api.request({ kind: 'chat', text: 'Second idea', provider: 'claude' });
   assert.ok(first.kind === 'answer' && second.kind === 'answer');
+  // Later by the clock, which counts in milliseconds: a fast computer does all three in one.
+  await tick();
   await api.request({ kind: 'chat', text: 'And the gutters?', thread: first.thread });
   const listed = await api.request({ kind: 'sessions' });
   assert.ok(listed.kind === 'sessions');

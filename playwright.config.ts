@@ -5,9 +5,10 @@ export default defineConfig({
   testDir: 'tests',
   testMatch: '**/*.spec.ts',
   timeout: 70000,
+  reporter: process.env.CI ? [['list'], ['github']] : 'list',
   // Each test starts its own bridge on its own port, so they can run side by side.
   fullyParallel: true,
-  workers: process.env.CI ? 1 : 3,
+  workers: process.env.CI ? 2 : 3,
   use: {
     channel: process.env.CI ? undefined : 'chrome',
     viewport: { width: 390, height: 844 },
