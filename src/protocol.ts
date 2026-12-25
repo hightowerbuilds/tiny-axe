@@ -19,6 +19,8 @@ export type SessionInfo = {
   id: string; title: string; provider: ProviderId; updated: number; turns: number; state: SessionState;
   // folder: the project folder's name. waiting: the agent is waiting for you to approve a tool call.
   folder?: string; waiting?: boolean;
+  // started: the first message. ended: when it moved to History (only there). Older bridges leave both out.
+  started?: number; ended?: number;
 };
 // A project folder chosen on the computer. path is written from the home folder (~/code/app).
 // ask: false means the computer lets agents act there without asking (older bridges leave it out).
@@ -35,6 +37,11 @@ export type Request =
   | { kind: 'sessions' }
   | { kind: 'session'; thread: string }
   | { kind: 'stop'; thread: string }
+  // History: archive moves a session there, restore brings it back with its agent's conversation.
+  | { kind: 'history' }
+  | { kind: 'archive'; thread: string }
+  | { kind: 'restore'; thread: string }
+  | { kind: 'rename'; thread: string; title: string }
   | { kind: 'providers' };
 export type Reply =
   | { kind: 'ready'; host: string; features?: string[] }
@@ -43,10 +50,15 @@ export type Reply =
   | { kind: 'sessions'; host: string; sessions: SessionInfo[] }
   // partial: the reply written so far while the agent works, from bridges that stream.
   | { kind: 'session'; thread: string; provider: ProviderId; turns: Turn[]; state: SessionState; pending?: string; partial?: string;
-      error?: string; folder?: string; approval?: Approval; steps?: string[] }
+      error?: string; folder?: string; approval?: Approval; steps?: string[];
+      title?: string; started?: number; updated?: number; ended?: number }
   | { kind: 'folders'; folders: Folder[] }
   | { kind: 'approved'; thread: string; call: string }
   | { kind: 'stopped'; thread: string }
+  | { kind: 'history'; sessions: SessionInfo[] }
+  | { kind: 'archived'; thread: string }
+  | { kind: 'restored'; thread: string }
+  | { kind: 'renamed'; thread: string; title: string }
   | { kind: 'providers'; providers: ProviderStatus[] }
   | { kind: 'error'; message: string };
 

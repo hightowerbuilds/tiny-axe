@@ -8,6 +8,7 @@ import { JetBrainsMono_500Medium } from '@expo-google-fonts/jetbrains-mono/500Me
 import { JetBrainsMono_700Bold } from '@expo-google-fonts/jetbrains-mono/700Bold';
 import Home from './src/Home';
 import Session from './src/Session';
+import History from './src/History';
 import Settings from './src/Settings';
 import { colors as c, fonts as f, vibrate } from './src/theme';
 import { addComputer, exchange, loadComputers, removeComputer, saveComputers, type Computers } from './src/client';
@@ -15,7 +16,7 @@ import { decodePair } from './src/protocol';
 import type { Folder, Pair, ProviderStatus, Request, SessionInfo } from './src/protocol';
 import type { OpenSession } from './src/sessions';
 
-type Tab = 'sessions' | 'settings';
+type Tab = 'sessions' | 'history' | 'settings';
 // While an agent works, the list checks back this often to catch it finishing.
 const LIST_POLL_MS = 3500;
 
@@ -148,6 +149,17 @@ function Shell() {
     reset();
   }
 
+  async function archive(info: SessionInfo) {
+    if (haptics) vibrate('press');
+    setSessions(list => list.filter(x => x.id !== info.id));
+    try {
+      await ask({ kind: 'archive', thread: info.id });
+    } catch (err) {
+      setError(message(err, 'Couldn’t move the session to history.'));
+    }
+    void refreshSessions(true);
+  }
+
   function reset() {
     setSessions([]);
     setProviders(null);
@@ -178,7 +190,8 @@ function Shell() {
         <Text numberOfLines={1} style={s.host}>▸ {pair ? (activeName || pair.address) : 'no computer'}{computers.list.length > 1 ? ' ⇄' : ''}</Text>
         <Text style={[s.online, { color: status.color }]}>● {status.text}</Text>
       </Pressable>
-      {open && pair ? <Session key={open.key} ask={ask} session={open} haptics={haptics} onBack={() => setOpen(null)} />
+      {open && pair ? <Session key={open.key} ask={ask} session={open} haptics={haptics} onBack={() => setOpen(null)}
+          onClosed={() => { setOpen(null); void refreshSessions(true); }} />
       : <>
         <View style={s.flex}>
           {tab === 'sessions'
@@ -187,12 +200,15 @@ function Shell() {
                 onRefresh={() => void refreshSessions()} onLoadProviders={() => void loadProviders(true)}
                 onOpen={info => { if (haptics) vibrate('tick'); setOpen({ key: info.id, id: info.id, provider: info.provider, title: info.title, folder: info.folder }); }}
                 onNew={(provider, folder) => setOpen({ key: 'new-' + Date.now(), provider, folderId: folder?.id, folder: folder?.name })}
-                onSettings={() => select('settings')} />
+                onSettings={() => select('settings')} onArchive={info => void archive(info)} />
+            : tab === 'history' && pair
+            ? <History ask={ask} host={host}
+                onOpen={info => { if (haptics) vibrate('tick'); setOpen({ key: info.id, id: info.id, provider: info.provider, title: info.title, folder: info.folder, archived: true }); }} />
             : <Settings pair={pair} host={host} computers={computers} onAdd={addOne} onUse={pickOne} onRemove={removeOne} haptics={haptics} setHaptics={setHaptics}
                 providers={providers} providersError={providersError} onLoadProviders={fresh => void loadProviders(fresh)} />}
         </View>
         <View style={s.tabs} accessibilityRole="tablist">
-          {([['sessions', 'Sessions', anyWorking ? 'sessions ⠿' : 'sessions'], ['settings', 'Settings', 'settings']] as const)
+          {([['sessions', 'Sessions', anyWorking ? 'sessions ⠿' : 'sessions'], ['history', 'History', 'history'], ['settings', 'Settings', 'settings']] as const)
             .map(([id, label, text]) => <Pressable key={id} accessibilityRole="tab" accessibilityLabel={label}
               accessibilityState={{ selected: tab === id }} onPress={() => select(id)} style={[s.tab, tab === id && s.selected]}>
               <Text style={[s.tabText, tab === id && { color: c.text }]}>{tab === id ? '[ ' + text + ' ]' : text}</Text>

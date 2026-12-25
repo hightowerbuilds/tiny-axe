@@ -57,17 +57,38 @@ defmodule TinyAxe.Router do
   end
 
   defp dispatch(ctx, %{"kind" => "ping"}),
-    do: %{kind: "ready", host: ctx.host, features: ["sessions", "providers", "background", "folders", "approvals"]}
+    do: %{kind: "ready", host: ctx.host,
+      features: ["sessions", "providers", "background", "folders", "approvals", "history", "rename"]}
 
-  defp dispatch(ctx, %{"kind" => "sessions"}) do
-    names = folder_names(ctx)
+  defp dispatch(ctx, %{"kind" => "sessions"}),
+    do: %{kind: "sessions", host: ctx.host, sessions: summaries(ctx, Sessions.list(ctx))}
 
-    sessions =
-      for x <- Sessions.list(ctx) do
-        x |> Map.drop([:folder, :waiting]) |> maybe(:folder, names[x[:folder]]) |> maybe(:waiting, x[:waiting] || nil)
-      end
+  # Sessions moved to History: the same summaries, with `ended`, when each was moved there.
+  defp dispatch(ctx, %{"kind" => "history"}),
+    do: %{kind: "history", sessions: summaries(ctx, Sessions.history(ctx))}
 
-    %{kind: "sessions", host: ctx.host, sessions: sessions}
+  defp dispatch(ctx, %{"kind" => kind, "thread" => thread}) when kind in ~w(archive restore) do
+    with pid when is_pid(pid) <- Sessions.find(ctx, thread),
+         :ok <- safe(fn -> if kind == "archive", do: Session.archive(pid), else: Session.restore(pid) end) do
+      %{kind: if(kind == "archive", do: "archived", else: "restored"), thread: thread}
+    else
+      {:error, message} -> error(message)
+      _ -> error(Sessions.expired())
+    end
+  end
+
+  defp dispatch(ctx, %{"kind" => "rename", "thread" => thread, "title" => title}) when is_binary(title) do
+    title = title |> String.split(~r/\s+/u, trim: true) |> Enum.join(" ")
+
+    with true <- title != "" or {:error, "Give the session a name."},
+         true <- String.length(title) <= 120 or {:error, "Keep the name to 120 characters."},
+         pid when is_pid(pid) <- Sessions.find(ctx, thread),
+         :ok <- safe(fn -> Session.rename(pid, title) end) do
+      %{kind: "renamed", thread: thread, title: title}
+    else
+      {:error, message} -> error(message)
+      _ -> error(Sessions.expired())
+    end
   end
 
   # The phone sees each folder's name and where it is, written from your home folder.
@@ -96,7 +117,9 @@ defmodule TinyAxe.Router do
   defp dispatch(ctx, %{"kind" => "session", "thread" => thread}) do
     with pid when is_pid(pid) <- Sessions.find(ctx, thread),
          s when is_map(s) <- safe(fn -> Session.view(pid) end) do
-      %{kind: "session", thread: thread, provider: s.provider, turns: s.turns, state: s.state}
+      %{kind: "session", thread: thread, provider: s.provider, turns: s.turns, state: s.state, title: s.title,
+        started: s[:created] || s.updated, updated: s.updated}
+      |> maybe(:ended, s[:archived])
       |> maybe(:folder, folder_names(ctx)[s[:folder]])
       |> maybe(:approval, s[:approval])
       |> maybe(:steps, if(s[:steps] not in [nil, []], do: s[:steps]))
@@ -135,7 +158,7 @@ defmodule TinyAxe.Router do
     end
   end
 
-  defp dispatch(_ctx, %{"kind" => kind}) when kind in ~w(session stop approve),
+  defp dispatch(_ctx, %{"kind" => kind}) when kind in ~w(session stop approve archive restore rename),
     do: error(Sessions.expired())
 
   defp dispatch(_ctx, _body), do: error("Update the Tiny Axe bridge on this computer.")
@@ -149,6 +172,19 @@ defmodule TinyAxe.Router do
       @legacy_wait ->
         if pid = Sessions.find(ctx, thread), do: safe(fn -> Session.stop_job(pid) end)
         error(Session.failed())
+    end
+  end
+
+  defp summaries(ctx, list) do
+    names = folder_names(ctx)
+
+    for x <- list do
+      x
+      |> Map.drop([:folder, :waiting, :created, :archived])
+      |> Map.put(:started, x[:created] || x.updated)
+      |> maybe(:ended, x[:archived])
+      |> maybe(:folder, names[x[:folder]])
+      |> maybe(:waiting, x[:waiting] || nil)
     end
   end
 

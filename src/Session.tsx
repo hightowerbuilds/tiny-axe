@@ -10,6 +10,7 @@ import Thinking from './Thinking';
 import { colors as c, fonts as f, vibrate, type Feedback } from './theme';
 import { MAX_PROMPT, type Approval, type SessionState, type Turn } from './protocol';
 import { providerColor, providerName, type Ask, type OpenSession } from './sessions';
+import { stamp } from './time';
 import { Button, KeyButton, Rule, Spinner, StateGlyph } from './Term';
 
 type Props = {
@@ -17,12 +18,14 @@ type Props = {
   session: OpenSession;
   haptics: boolean;
   onBack: () => void;
+  // After the session moved to History.
+  onClosed: () => void;
 };
 
 // While an agent works the phone checks every second, so its reply appears as it's written.
 const POLL_MS = 1000;
 
-export default function Session({ ask, session, haptics, onBack }: Props) {
+export default function Session({ ask, session, haptics, onBack, onClosed }: Props) {
   const insets = useSafeAreaInsets();
   const [draft, setDraft] = useState('');
   const [turns, setTurns] = useState<Turn[]>([]);
@@ -38,6 +41,14 @@ export default function Session({ ask, session, haptics, onBack }: Props) {
   const [steps, setSteps] = useState<string[]>([]);
   const [allSteps, setAllSteps] = useState(false);
   const folder = useRef(session.folder);
+  // The name, the times, and whether it is in History; double-tapping the name renames it.
+  const [name, setName] = useState(session.title ?? '');
+  const [times, setTimes] = useState<{ started?: number; updated?: number; ended?: number }>({});
+  const [archived, setArchived] = useState(!!session.archived);
+  const [renaming, setRenaming] = useState(false);
+  const [nameDraft, setNameDraft] = useState('');
+  const [moving, setMoving] = useState(false);
+  const lastTap = useRef(0);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState('');
   // While typing, the message box takes over the screen above the keyboard.
@@ -84,6 +95,9 @@ export default function Session({ ask, session, haptics, onBack }: Props) {
         return asking;
       });
       if (reply.folder) folder.current = reply.folder;
+      if (reply.title) setName(reply.title);
+      if (reply.started) setTimes({ started: reply.started, updated: reply.updated, ended: reply.ended });
+      setArchived(!!reply.ended);
       setState(reply.state);
       if (was === 'working' && reply.state === 'done') feedback('sent');
       if (reply.error) {
@@ -170,16 +184,79 @@ export default function Session({ ask, session, haptics, onBack }: Props) {
     }
   }
 
-  const title = session.title || turns[0]?.prompt || pending || 'new session';
+  const title = name || turns[0]?.prompt || pending || 'new session';
+  const canMove = !!thread.current && !working && !busy && !archived && !!times.started;
+
+  function tapTitle() {
+    const now = Date.now();
+    if (now - lastTap.current < 400 && thread.current && times.started) {
+      lastTap.current = 0;
+      feedback('tick');
+      setNameDraft(title);
+      setRenaming(true);
+    } else {
+      lastTap.current = now;
+    }
+  }
+
+  async function saveName() {
+    const id = thread.current;
+    const next = nameDraft.replace(/\s+/g, ' ').trim();
+    setRenaming(false);
+    if (!id || !next || next === title) return;
+    const before = name;
+    setName(next);
+    try {
+      const reply = await ask({ kind: 'rename', thread: id, title: next });
+      if (alive.current && reply?.kind === 'renamed') { setName(reply.title); feedback('sent'); }
+    } catch (err) {
+      if (!alive.current) return;
+      setName(before);
+      report(err instanceof Error ? err.message : 'Couldn’t rename the session.');
+    }
+  }
+
+  async function moveToHistory() {
+    const id = thread.current;
+    if (!id || moving) return;
+    setMoving(true);
+    feedback('press');
+    try {
+      await ask({ kind: 'archive', thread: id });
+      if (alive.current) onClosed();
+    } catch (err) {
+      if (alive.current) report(err instanceof Error ? err.message : 'Couldn’t move the session to history.');
+    } finally {
+      if (alive.current) setMoving(false);
+    }
+  }
+
+  async function reopen() {
+    const id = thread.current;
+    if (!id || moving) return;
+    setMoving(true);
+    try {
+      await ask({ kind: 'restore', thread: id });
+      if (!alive.current) return;
+      feedback('sent');
+      setArchived(false);
+      void load(id);
+    } catch (err) {
+      if (alive.current) report(err instanceof Error ? err.message : 'Couldn’t reopen the session.');
+    } finally {
+      if (alive.current) setMoving(false);
+    }
+  }
+
   return (
     <KeyboardAvoidingView style={s.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       keyboardVerticalOffset={-insets.bottom}>
       <View style={s.header}>
         <View style={s.bar}>
-          <Pressable accessibilityRole="button" accessibilityLabel="Back to sessions" hitSlop={10}
+          <Pressable accessibilityRole="button" accessibilityLabel={session.archived ? "Back to history" : "Back to sessions"} hitSlop={10}
             onPress={() => { feedback('tick'); Keyboard.dismiss(); onBack(); }}
             style={({ pressed }) => [s.back, pressed && { opacity: 0.6 }]}>
-            <Text style={s.backText}>‹ sessions</Text>
+            <Text style={s.backText}>‹ {session.archived ? 'history' : 'sessions'}</Text>
           </Pressable>
           <Text numberOfLines={1} style={[s.agent, { color: providerColor[session.provider] }]}>
             ● {agent.toLowerCase()}{folder.current ? <Text style={{ color: c.soft }}> · {folder.current}</Text> : null}
@@ -187,9 +264,25 @@ export default function Session({ ask, session, haptics, onBack }: Props) {
         </View>
         <View style={s.bar}>
           {state && <StateGlyph state={state} />}
-          <Text accessibilityRole="header" numberOfLines={1} style={s.title}>{title}</Text>
+          {renaming
+            ? <TextInput value={nameDraft} onChangeText={setNameDraft} autoFocus selectTextOnFocus maxLength={120}
+                returnKeyType="done" onSubmitEditing={() => void saveName()} onBlur={() => void saveName()}
+                selectionColor={c.orange} keyboardAppearance="dark" accessibilityLabel="Session name"
+                style={[s.title, s.rename]} />
+            : <Pressable style={s.flex} onPress={tapTitle} accessibilityRole="header"
+                accessibilityLabel={title} accessibilityHint={times.started ? 'Double-tap quickly twice to rename' : undefined}
+                onAccessibilityAction={e => { if (e.nativeEvent.actionName === 'rename') { setNameDraft(title); setRenaming(true); } }}
+                accessibilityActions={times.started ? [{ name: 'rename', label: 'Rename' }] : undefined}>
+                <Text numberOfLines={1} style={s.title}>{title}</Text>
+              </Pressable>}
           {working && <Button tone="danger" label="■ stop" accessibilityLabel="Stop agent" onPress={() => void stop()} />}
+          {canMove && !renaming && <Button label="→ history" accessibilityLabel="Move to history" onPress={() => void moveToHistory()} />}
         </View>
+        {!!times.started && <Text style={s.times}>
+          started {stamp(times.started)}
+          {times.ended ? ' · ended ' + stamp(times.ended)
+            : times.updated && times.updated - times.started > 60_000 ? ' · last active ' + stamp(times.updated) : ''}
+        </Text>}
       </View>
       <Rule />
       {!writing && <View style={s.main}>
@@ -232,7 +325,12 @@ export default function Session({ ask, session, haptics, onBack }: Props) {
           <Text style={s.dismiss}>✕</Text>
         </Pressable>
       </View>}
-      <View style={[s.composer, writing && s.open]}>
+      {archived ? <View style={s.closed}>
+        <Text style={[s.sub, s.flex]}>In history. Reopen it to keep going where it left off.</Text>
+        <KeyButton label="reopen" tone="accent" accessibilityLabel="Reopen session" busy={moving}
+          onTouch={() => feedback('press')} onPress={() => void reopen()} />
+      </View>
+      : <View style={[s.composer, writing && s.open]}>
         <TextInput testID="draft" value={draft} onChangeText={text => { setDraft(text); if (error) setError(''); }}
           ref={input} onFocus={() => slide(true)}
           // Wait a beat, so a tap on Send lands before the box moves back down.
@@ -247,7 +345,7 @@ export default function Session({ ask, session, haptics, onBack }: Props) {
           <KeyButton label="send" tone="accent" small={!writing} accessibilityLabel="Send"
             disabled={!canSend} busy={sending} onTouch={() => feedback('press')} onPress={() => void send()} />
         </View>
-      </View>
+      </View>}
     </KeyboardAvoidingView>
   );
 }
@@ -284,6 +382,10 @@ const s = StyleSheet.create({  flex: { flex: 1 },
   backText: { fontFamily: f.medium, fontSize: 13, color: c.muted },
   agent: { fontFamily: f.medium, fontSize: 13 },
   title: { flex: 1, fontFamily: f.strong, fontSize: 15, color: c.text },
+  rename: { borderBottomWidth: 1, borderBottomColor: c.orange, paddingVertical: 2 },
+  times: { fontFamily: f.regular, fontSize: 12, color: c.muted, marginLeft: 24, marginTop: -4 },
+  closed: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingVertical: 12,
+    borderTopWidth: 1, borderTopColor: c.line, backgroundColor: c.panel },
   main: { flex: 1, overflow: 'hidden', minHeight: 0 },
   hero: { flex: 1, justifyContent: 'center', alignItems: 'center' },
   sub: { color: c.muted, fontFamily: f.regular, fontSize: 13, lineHeight: 20 },

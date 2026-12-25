@@ -56,6 +56,9 @@ defmodule TinyAxe.Store do
     unless "folder" in columns, do: :ok = Sqlite3.execute(db, "ALTER TABLE sessions ADD COLUMN folder TEXT")
     # Nor the per-folder approval setting, nor the mark for calls the setting allowed.
     add_column(db, "folders", "ask", "INTEGER NOT NULL DEFAULT 1")
+    # When a session started, and when it went to History (empty while it is open).
+    add_column(db, "sessions", "created", "INTEGER")
+    add_column(db, "sessions", "archived", "INTEGER")
     add_column(db, "audit", "auto", "INTEGER NOT NULL DEFAULT 0")
 
     {:ok, db}
@@ -68,15 +71,17 @@ defmodule TinyAxe.Store do
 
   def handle_call({:load, id}, _from, db) do
     reply =
-      case all(db, "SELECT id, provider, cli, title, updated, state, pending, error, folder FROM sessions WHERE id = ?1", [id]) do
-        [[id, provider, cli, title, updated, state, pending, error, folder]] ->
+      case all(db, "SELECT id, provider, cli, title, updated, state, pending, error, folder, created, archived FROM sessions WHERE id = ?1", [id]) do
+        [[id, provider, cli, title, updated, state, pending, error, folder, created, archived]] ->
           turns =
             db
             |> all("SELECT prompt, answer FROM turns WHERE session = ?1 ORDER BY n", [id])
             |> Enum.map(fn [prompt, answer] -> %{prompt: prompt, answer: answer} end)
 
           %{id: id, provider: provider, cli: cli, title: title, updated: updated, state: state,
-            pending: pending, error: error, folder: folder, turns: turns}
+            pending: pending, error: error, folder: folder, turns: turns,
+            # Sessions saved before start times were kept use their last activity.
+            created: created || updated, archived: archived}
 
         [] ->
           nil
@@ -87,11 +92,12 @@ defmodule TinyAxe.Store do
 
   def handle_call({:put, s}, _from, db) do
     run(db, """
-    INSERT INTO sessions (id, provider, cli, title, updated, state, pending, error, folder)
-    VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+    INSERT INTO sessions (id, provider, cli, title, updated, state, pending, error, folder, created, archived)
+    VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
     ON CONFLICT (id) DO UPDATE SET provider = ?2, cli = ?3, title = ?4, updated = ?5,
-      state = ?6, pending = ?7, error = ?8, folder = ?9
-    """, [s.id, s.provider, s.cli, s.title, s.updated, s.state, s.pending, s.error, Map.get(s, :folder)])
+      state = ?6, pending = ?7, error = ?8, folder = ?9, created = ?10, archived = ?11
+    """, [s.id, s.provider, s.cli, s.title, s.updated, s.state, s.pending, s.error, Map.get(s, :folder),
+          Map.get(s, :created) || s.updated, Map.get(s, :archived)])
 
     {:reply, :ok, db}
   end

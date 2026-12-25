@@ -27,6 +27,10 @@ defmodule TinyAxe.Session do
   def answer(pid, call, allow), do: GenServer.call(pid, {:answer, call, allow})
   def stop_job(pid), do: GenServer.call(pid, :stop)
   def delete(pid), do: GenServer.call(pid, :delete)
+  @doc "Moves the session to History, or back. Returns `:ok` or `{:error, message}`."
+  def archive(pid), do: GenServer.call(pid, :archive)
+  def restore(pid), do: GenServer.call(pid, :restore)
+  def rename(pid, title), do: GenServer.call(pid, {:rename, title})
 
   # A crash report prints the state; the bridge's key stays out of it.
   @impl true
@@ -114,6 +118,18 @@ defmodule TinyAxe.Session do
       {:noreply, s} -> {:reply, :ok, s}
     end
   end
+
+  def handle_call(:archive, _from, %{job: job} = s) when job != nil,
+    do: {:reply, {:error, "Stop the agent before moving this session to History."}, s}
+
+  def handle_call(:archive, _from, s) do
+    state = if s.session.state in ["done", "failed"], do: "idle", else: s.session.state
+    {:reply, :ok, change(s, %{archived: now(), state: state, error: nil})}
+  end
+
+  def handle_call(:restore, _from, s), do: {:reply, :ok, change(s, %{archived: nil, updated: now()})}
+
+  def handle_call({:rename, title}, _from, s), do: {:reply, :ok, change(s, %{title: title})}
 
   def handle_call(:delete, _from, s) do
     s = end_job(s)
@@ -237,6 +253,7 @@ defmodule TinyAxe.Session do
       # `order` breaks ties between changes in the same millisecond.
       %{title: x.title, provider: x.provider, updated: x.updated, turns: length(x.turns), state: x.state,
         folder: Map.get(x, :folder), waiting: s.job != nil and s.job.approvals != [],
+        created: Map.get(x, :created) || x.updated, archived: Map.get(x, :archived),
         order: {x.updated, System.unique_integer([:monotonic])}}
     end)
   end

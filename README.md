@@ -57,6 +57,8 @@ the app only. It does not forward the Claude bridge.
 | Scroll | Swipe through the conversation. |
 | Sessions | Tap **+ new**, choose an agent, then type or dictate. Tap **‹ sessions** to return while the agent works. The list groups sessions by state and checks back while any agent is working. Opening a done session marks it idle. Pull down to refresh. |
 | Stop | Tap **■ stop** in a working session to end that agent's run. Up to three agents work at once. |
+| Rename | Double-tap a session's name at the top of the session, type the new one, then tap **done** on the keyboard. |
+| History | Press and hold a session in the list (or tap **→ history** inside it) to move it to **history**. Each session there shows when it started and ended. Open one to read it, and tap **reopen** to keep going: the agent picks up the same conversation. Past 50 open sessions, the one idle longest moves to history on its own. History keeps 200. |
 | Settings | Sign in to your computers and switch between them, check which agents are signed in there, copy the command to sign in to one, and turn haptics on or off. |
 
 Pairing reads the clipboard only when you tap **paste code**. Dictation is the

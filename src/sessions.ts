@@ -2,7 +2,8 @@ import { PROVIDERS, type ProviderId, type Reply, type Request } from './protocol
 import { colors } from './theme';
 
 // folderId: the folder a new session starts in. folder: its name, for showing.
-export type OpenSession = { key: string; id?: string; provider: ProviderId; title?: string; folderId?: string; folder?: string };
+// archived: opened from History, so it shows a reopen button instead of the message box.
+export type OpenSession = { key: string; id?: string; provider: ProviderId; title?: string; folderId?: string; folder?: string; archived?: boolean };
 // Sends a request to the computer in use. Returns null when the pairing changed in the meantime.
 export type Ask = (body: Request) => Promise<Reply | null>;
 

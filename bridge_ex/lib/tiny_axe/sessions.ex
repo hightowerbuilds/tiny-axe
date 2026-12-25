@@ -8,6 +8,7 @@ defmodule TinyAxe.Sessions do
   alias TinyAxe.{Session, Store}
 
   @max_sessions 50
+  @max_history 200
   @max_jobs 3
   @expired "This session expired. Start a new one."
 
@@ -36,8 +37,13 @@ defmodule TinyAxe.Sessions do
 
   def find(_ctx, _id), do: nil
 
-  @doc "Summaries, newest activity first."
-  def list(ctx) do
+  @doc "Summaries of the open sessions, newest activity first."
+  def list(ctx), do: ctx |> everything() |> Enum.filter(&(&1.archived == nil))
+
+  @doc "Sessions moved to History, the most recently moved first."
+  def history(ctx), do: ctx |> everything() |> Enum.filter(&(&1.archived != nil)) |> Enum.sort_by(& &1.archived, :desc)
+
+  defp everything(ctx) do
     ctx.registry
     |> Registry.select([{{:"$1", :_, :"$2"}, [], [{{:"$1", :"$2"}}]}])
     |> Enum.filter(fn {_, v} -> is_map(v) end)
@@ -86,6 +92,9 @@ defmodule TinyAxe.Sessions do
       info && info.state == "working" ->
         {:error, "This session is still working."}
 
+      info && Map.get(info, :archived) != nil ->
+        {:error, "This session is in History. Reopen it to keep going."}
+
       folder_id != nil and not is_binary(folder_id) ->
         {:error, "Update the Tiny Axe bridge on this computer."}
 
@@ -114,22 +123,28 @@ defmodule TinyAxe.Sessions do
     title = text |> String.split(~r/\s+/u, trim: true) |> Enum.join(" ") |> String.slice(0, 80)
 
     Store.put(ctx.store, %{id: id, provider: provider, cli: nil, title: title, updated: now(),
-      state: "idle", pending: nil, error: nil, folder: folder})
+      state: "idle", pending: nil, error: nil, folder: folder, created: now(), archived: nil})
 
     pid = find(ctx, id)
     evict(ctx)
     pid
   end
 
-  # Over the cap, the session idle the longest goes first. Working sessions are never dropped.
+  # Over the cap, the session idle the longest moves to History (working sessions never do),
+  # and past History's own cap the one moved there longest ago is deleted.
   defp evict(ctx) do
-    all = list(ctx)
+    open = list(ctx)
 
-    if length(all) > @max_sessions do
-      case all |> Enum.reverse() |> Enum.find(&(&1.state != "working")) do
-        %{id: id} -> if pid = find(ctx, id), do: Session.delete(pid)
+    if length(open) > @max_sessions do
+      case open |> Enum.reverse() |> Enum.find(&(&1.state != "working")) do
+        %{id: id} -> if pid = find(ctx, id), do: Session.archive(pid)
         nil -> :ok
       end
+    end
+
+    case history(ctx) do
+      old when length(old) > @max_history -> if pid = find(ctx, List.last(old).id), do: Session.delete(pid)
+      _ -> :ok
     end
   end
 

@@ -297,3 +297,49 @@ test('Codex asks before editing in a project folder too', async ({ page }) => {
   await page.getByLabel('Deny', { exact: true }).tap();
   await expect(page.getByText('Left README.md alone', { exact: true })).toBeVisible({ timeout: 10000 });
 });
+
+test('a session moves to history with its times, reopens where it left off, and can be renamed', async ({ page }) => {
+  test.skip(!elixir, 'Only the Elixir bridge keeps a history.');
+  await open(page);
+  await say(page, 'Plan the garden');
+  await expect(page.getByText('Reply to Plan the garden')).toBeVisible();
+  await expect(page.getByText(/^started \d+:\d\d (am|pm)$/)).toBeVisible();
+
+  // Double-tap the name to rename it.
+  const name = page.getByRole('heading', { name: 'Plan the garden' });
+  await name.dblclick();
+  const field = page.getByLabel('Session name');
+  await expect(field).toBeVisible();
+  await field.fill('Garden plan');
+  await field.press('Enter');
+  await expect(page.getByRole('heading', { name: 'Garden plan' })).toBeVisible();
+
+  // Press and hold in the list to move it to history.
+  await page.getByLabel('Back to sessions').tap();
+  const row = page.getByRole('button', { name: /^Garden plan, Claude/ });
+  await row.hover();
+  await page.mouse.down();
+  await page.waitForTimeout(700);
+  await page.mouse.up();
+  await page.getByRole('button', { name: 'Move Garden plan to history' }).tap();
+  await expect(page.getByText('no sessions yet')).toBeVisible();
+
+  await page.getByLabel('History', { exact: true }).tap();
+  const closed = page.getByRole('button', { name: /^Garden plan, Claude, 1 msg, started .+, ended .+/ });
+  await expect(closed).toBeVisible();
+  await closed.tap();
+  await expect(page.getByText('Reply to Plan the garden')).toBeVisible();
+  await expect(page.getByText(/^started .+ · ended .+$/)).toBeVisible();
+  await expect(page.getByLabel('Message Claude')).toHaveCount(0);
+  await page.getByLabel('Reopen session').tap();
+  await say(page, 'Add tomatoes');
+  await expect(page.getByText('Reply to Add tomatoes')).toBeVisible();
+  await page.getByLabel('Back to history').tap();
+  await expect(page.getByText('nothing in history')).toBeVisible();
+
+  // From inside a session, too.
+  await page.getByLabel('Sessions', { exact: true }).tap();
+  await page.getByRole('button', { name: /^Garden plan, Claude/ }).tap();
+  await page.getByLabel('Move to history').tap();
+  await expect(page.getByText('no sessions yet')).toBeVisible();
+});

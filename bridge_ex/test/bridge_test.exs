@@ -72,7 +72,7 @@ defmodule TinyAxe.BridgeTest do
       end)
 
     assert request(api, %{kind: "ping"}) ==
-             %{"kind" => "ready", "host" => "Test Mac", "features" => ["sessions", "providers", "background", "folders", "approvals"]}
+             %{"kind" => "ready", "host" => "Test Mac", "features" => ["sessions", "providers", "background", "folders", "approvals", "history", "rename"]}
 
     prompt = %{kind: "chat", text: "--hi\n🌲 & café"}
     first = request(api, prompt)
@@ -131,8 +131,13 @@ defmodule TinyAxe.BridgeTest do
     assert Enum.map(listed, &[&1["id"], &1["title"], &1["provider"], &1["turns"]]) ==
              [[first["thread"], "Plan the roof schedule", "claude", 2], [second["thread"], "Second idea", "claude", 1]]
 
-    assert request(api, %{kind: "session", thread: first["thread"]}) == %{
+    shown = request(api, %{kind: "session", thread: first["thread"]})
+    assert is_integer(shown["started"]) and shown["updated"] >= shown["started"]
+    assert hd(listed)["started"] == shown["started"]
+
+    assert Map.drop(shown, ["started", "updated"]) == %{
              "kind" => "session", "thread" => first["thread"], "provider" => "claude", "state" => "idle",
+             "title" => "Plan the roof schedule",
              "turns" => [
                %{"prompt" => "Plan the   roof\nschedule", "answer" => "Re: Plan the   roof\nschedule"},
                %{"prompt" => "And the gutters?", "answer" => "Re: And the gutters?"}
@@ -140,6 +145,42 @@ defmodule TinyAxe.BridgeTest do
            }
 
     assert request(api, %{kind: "session", thread: "cli-1"})["kind"] == "error"
+  end
+
+  test "a session moves to History and back, keeps its agent's conversation, and can be renamed" do
+    api = bridge(fn text, cli, _ -> {:ok, "Re: #{text} (#{cli || "new"})", "agent-conversation"} end)
+    thread = request(api, %{kind: "chat", text: "Plan the roof"})["thread"]
+    assert request(api, %{kind: "history"}) == %{"kind" => "history", "sessions" => []}
+
+    assert request(api, %{kind: "rename", thread: thread, title: "  Roof   plan  "}) ==
+             %{"kind" => "renamed", "thread" => thread, "title" => "Roof plan"}
+    assert request(api, %{kind: "rename", thread: thread, title: "   "})["message"] == "Give the session a name."
+    assert request(api, %{kind: "rename", thread: thread, title: String.duplicate("a", 121)})["kind"] == "error"
+    assert request(api, %{kind: "session", thread: thread})["title"] == "Roof plan"
+
+    assert request(api, %{kind: "archive", thread: thread}) == %{"kind" => "archived", "thread" => thread}
+    assert request(api, %{kind: "sessions"})["sessions"] == []
+    assert [%{"id" => ^thread, "title" => "Roof plan", "started" => started, "ended" => ended}] =
+             request(api, %{kind: "history"})["sessions"]
+    assert ended >= started
+    assert request(api, %{kind: "session", thread: thread})["ended"] == ended
+    assert request(api, %{kind: "chat", text: "More", thread: thread})["message"] =~ "in History"
+
+    assert request(api, %{kind: "restore", thread: thread}) == %{"kind" => "restored", "thread" => thread}
+    assert request(api, %{kind: "history"})["sessions"] == []
+    assert [%{"id" => ^thread}] = request(api, %{kind: "sessions"})["sessions"]
+    refute Map.has_key?(request(api, %{kind: "session", thread: thread}), "ended")
+    # Reopened, it picks up the same conversation with the agent.
+    assert request(api, %{kind: "chat", text: "More", thread: thread})["text"] == "Re: More (agent-conversation)"
+  end
+
+  test "a working session can't move to History" do
+    test = self()
+    api = bridge(fn _text, _cli, _ -> send(test, {:running, self()}); receive(do: (:go -> {:ok, "Done", "c"})) end)
+    thread = request(api, %{kind: "chat", text: "Long job", background: true})["thread"]
+    assert_receive {:running, agent}
+    assert request(api, %{kind: "archive", thread: thread})["message"] =~ "Stop the agent"
+    send(agent, :go)
   end
 
   test "reports agent status and refuses agents without a chat adapter" do

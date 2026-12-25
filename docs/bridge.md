@@ -131,10 +131,15 @@ and Google directly (a Secretary task).
 One route, `POST /v1/chat`. The body is `hex(nonce) ‖ hex(secretbox(json))` under the
 computer's key, with `{type: "request", time, body}` inside. The reply is sealed the same way
 and names the request's nonce. Requests: `ping`, `chat`, `sessions`, `session`, `stop`,
-`providers`, `folders`, `approve`. The phone checks a working session every second; `session`
+`providers`, `folders`, `approve`, `history`, `archive`, `restore`, `rename`. `archive` moves a
+session to History (refused while its agent works), `restore` brings it back, still holding
+its agent's own conversation id, and `history` lists those sessions with `started` and `ended`.
+A session in History refuses new messages until it is restored. `rename {thread, title}` takes
+1 to 120 characters. Sessions and `session` replies carry `started`; `session` also carries
+`title`, `updated` and, in History, `ended`. The phone checks a working session every second; `session`
 carries `partial` while the agent writes and `approval` while it waits for you.
 `ready.features` lists what the bridge supports (`sessions`, `providers`, `background`,
-`folders`, `approvals`).
+`folders`, `approvals`, `history`, `rename`).
 
 Agent access rides on this version for now:
 

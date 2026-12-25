@@ -23,12 +23,16 @@ type Props = {
   onLoadProviders: () => void;
   onOpen: (session: SessionInfo) => void;
   onNew: (provider: ProviderId, folder?: Folder) => void;
+  // Moves a session to History. Missing when the bridge keeps no history.
+  onArchive?: (session: SessionInfo) => void;
   onSettings: () => void;
 };
 
 export default function Home(props: Props) {
   const { pair, host, sessions, loading, error } = props;
   const [choosing, setChoosing] = useState(false);
+  // The row whose "move to history" button is showing, after a long press.
+  const [holding, setHolding] = useState<string | null>(null);
   if (!pair) return (
     <ScrollView contentContainerStyle={s.content}>
       <Text style={s.title}><Text style={s.caret}>❯ </Text>put your agents to work</Text>
@@ -62,7 +66,10 @@ export default function Home(props: Props) {
           </View>
         : groups.map(({ state, items }) => <View key={state} style={s.group}>
             <Rule label={stateLook[state].label + ' · ' + items.length} />
-            {items.map(session => <Row key={session.id} session={session} onPress={() => props.onOpen(session)} />)}
+            {items.map(session => <Row key={session.id} session={session} holding={holding === session.id}
+              onPress={() => { setHolding(null); props.onOpen(session); }}
+              onHold={props.onArchive && session.state !== 'working' ? () => setHolding(session.id) : undefined}
+              onArchive={() => { setHolding(null); props.onArchive?.(session); }} onCancel={() => setHolding(null)} />)}
           </View>)}
       </ScrollView>
       {choosing && <AgentSheet {...props} close={() => setChoosing(false)}
@@ -71,12 +78,22 @@ export default function Home(props: Props) {
   );
 }
 
-function Row({ session, onPress }: { session: SessionInfo; onPress: () => void }) {
+function Row({ session, holding, onPress, onHold, onArchive, onCancel }: {
+  session: SessionInfo; holding: boolean; onPress: () => void; onHold?: () => void; onArchive: () => void; onCancel: () => void;
+}) {
   const agent = providerName(session.provider);
   const count = session.turns + (session.turns === 1 ? ' msg' : ' msgs');
   const label = session.waiting ? 'waiting for your OK' : stateLook[session.state].label;
+  if (holding) return (
+    <View style={[s.row, { backgroundColor: c.raised }]}>
+      <Text numberOfLines={1} style={[s.rowTitle, s.flex]}>{session.title}</Text>
+      <Button label="cancel" accessibilityLabel="Keep in sessions" onPress={onCancel} />
+      <Button tone="accent" label="→ history" accessibilityLabel={'Move ' + session.title + ' to history'} onPress={onArchive} />
+    </View>
+  );
   return (
-    <Pressable accessibilityRole="button" onPress={onPress}
+    <Pressable accessibilityRole="button" onPress={onPress} onLongPress={onHold} delayLongPress={450}
+      accessibilityHint={onHold ? 'Press and hold to move it to history' : undefined}
       accessibilityLabel={`${session.title}, ${agent}${session.folder ? ', in ' + session.folder : ''}, ${label}, ${count}`}
       style={({ pressed }) => [s.row, pressed && { backgroundColor: c.raised }]}>
       <StateGlyph state={session.waiting ? 'failed' : session.state} />
