@@ -1,0 +1,124 @@
+// A small Markdown reader for agent replies: the parts Claude, Codex and Gemini actually use.
+// Pure functions, so the tests can run without React Native.
+
+export type Span = { text: string; bold?: boolean; italic?: boolean; strike?: boolean; code?: boolean; href?: string };
+export type Item = { depth: number; marker: string; spans: Span[] };
+export type Block =
+  | { kind: 'heading'; level: number; spans: Span[] }
+  | { kind: 'paragraph'; spans: Span[] }
+  | { kind: 'list'; items: Item[] }
+  | { kind: 'code'; lang: string; text: string }
+  | { kind: 'quote'; spans: Span[] }
+  | { kind: 'table'; head: string[]; rows: string[][] }
+  | { kind: 'rule' };
+
+const FENCE = /^ {0,3}(```|~~~)\s*([\w+#.-]*)\s*$/;
+const HEADING = /^ {0,3}(#{1,6})\s+(.*?)\s*#*\s*$/;
+const RULE = /^ {0,3}([-*_])(\s*\1){2,}\s*$/;
+const ITEM = /^(\s*)([-*+]|\d{1,3}[.)])\s+(.*)$/;
+const QUOTE = /^ {0,3}>\s?(.*)$/;
+const ROW = /^\s*\|.*\|\s*$/;
+const DIVIDER = /^\s*\|?(\s*:?-{2,}:?\s*\|)+\s*:?-*:?\s*\|?\s*$/;
+
+export function parseMarkdown(source: string): Block[] {
+  const lines = source.replace(/\r\n?/g, '\n').split('\n');
+  const blocks: Block[] = [];
+  let para: string[] = [];
+  const flush = () => {
+    if (para.length) blocks.push({ kind: 'paragraph', spans: parseInline(para.join(' ')) });
+    para = [];
+  };
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]!;
+    const fence = FENCE.exec(line);
+    if (fence) {
+      flush();
+      const body: string[] = [];
+      while (++i < lines.length && !lines[i]!.trimStart().startsWith(fence[1]!)) body.push(lines[i]!);
+      blocks.push({ kind: 'code', lang: fence[2] ?? '', text: body.join('\n') });
+      continue;
+    }
+    if (!line.trim()) { flush(); continue; }
+    const heading = HEADING.exec(line);
+    if (heading) {
+      flush();
+      blocks.push({ kind: 'heading', level: heading[1]!.length, spans: parseInline(heading[2]!) });
+      continue;
+    }
+    if (RULE.test(line)) { flush(); blocks.push({ kind: 'rule' }); continue; }
+    if (ROW.test(line) && i + 1 < lines.length && DIVIDER.test(lines[i + 1]!)) {
+      flush();
+      const head = cells(line);
+      const rows: string[][] = [];
+      i++;
+      while (i + 1 < lines.length && ROW.test(lines[i + 1]!)) rows.push(cells(lines[++i]!));
+      blocks.push({ kind: 'table', head, rows });
+      continue;
+    }
+    if (ITEM.test(line)) {
+      flush();
+      const items: Item[] = [];
+      while (i < lines.length) {
+        const item = ITEM.exec(lines[i]!);
+        if (item) {
+          items.push({ depth: Math.floor(item[1]!.replace(/\t/g, '    ').length / 2), marker: item[2]!, spans: parseInline(item[3]!) });
+        } else if (lines[i]!.trim() && /^\s+/.test(lines[i]!) && items.length) {
+          // An indented line continues the item above it.
+          const last = items[items.length - 1]!;
+          last.spans = [...last.spans, { text: ' ' }, ...parseInline(lines[i]!.trim())];
+        } else break;
+        i++;
+      }
+      i--;
+      blocks.push({ kind: 'list', items });
+      continue;
+    }
+    const quote = QUOTE.exec(line);
+    if (quote) {
+      flush();
+      const body = [quote[1]!];
+      while (i + 1 < lines.length && QUOTE.test(lines[i + 1]!)) body.push(QUOTE.exec(lines[++i]!)![1]!);
+      blocks.push({ kind: 'quote', spans: parseInline(body.join(' ')) });
+      continue;
+    }
+    para.push(line.trim());
+  }
+  flush();
+  return blocks;
+}
+
+function cells(line: string) {
+  return line.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map(cell => cell.trim());
+}
+
+// Bold, italic, strikethrough, inline code and links. Nesting works, e.g. **bold _and italic_**.
+const INLINE = /(`+)([\s\S]+?)\1|\*\*([\s\S]+?)\*\*|__([\s\S]+?)__|~~([\s\S]+?)~~|\*(?!\s)([\s\S]+?)\*|(?<![\w])_(?!\s)([\s\S]+?)_(?![\w])|\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/;
+
+export function parseInline(text: string, style: Omit<Span, 'text'> = {}): Span[] {
+  const spans: Span[] = [];
+  let rest = text;
+  while (rest) {
+    const m = INLINE.exec(rest);
+    if (!m) { spans.push({ ...style, text: rest }); break; }
+    if (m.index) spans.push({ ...style, text: rest.slice(0, m.index) });
+    if (m[1]) spans.push({ ...style, code: true, text: m[2]!.trim() || m[2]! });
+    else if (m[3] ?? m[4]) spans.push(...parseInline((m[3] ?? m[4])!, { ...style, bold: true }));
+    else if (m[5]) spans.push(...parseInline(m[5], { ...style, strike: true }));
+    else if (m[6] ?? m[7]) spans.push(...parseInline((m[6] ?? m[7])!, { ...style, italic: true }));
+    else spans.push(...parseInline(m[8]!, { ...style, href: m[9]! }));
+    rest = rest.slice(m.index + m[0].length);
+  }
+  return spans;
+}
+
+// Pads table cells so columns line up in a fixed-width font.
+export function tableLines(head: string[], rows: string[][]) {
+  const plain = (cell: string) => parseInline(cell).map(span => span.text).join('');
+  const all = [head, ...rows].map(row => row.map(plain));
+  const columns = Math.max(...all.map(row => row.length));
+  const widths = Array.from({ length: columns }, (_, c) => Math.max(...all.map(row => [...(row[c] ?? '')].length)));
+  const pad = (cell: string, w: number) => cell + ' '.repeat(Math.max(0, w - [...cell].length));
+  const line = (row: string[]) => widths.map((w, c) => pad(row[c] ?? '', w)).join('  ').trimEnd();
+  return { head: line(all[0]!), rule: widths.map(w => '─'.repeat(w)).join('  '), rows: all.slice(1).map(line) };
+}

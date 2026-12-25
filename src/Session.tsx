@@ -4,6 +4,7 @@ import {
   TextInput, View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import Markdown from './Markdown';
 import Thinking from './Thinking';
 import { colors as c, fonts as f, vibrate, type Feedback } from './theme';
 import { MAX_PROMPT, type SessionState, type Turn } from './protocol';
@@ -152,7 +153,7 @@ export default function Session({ ask, session, haptics, onBack }: Props) {
             onContentSizeChange={() => list.current?.scrollToEnd({ animated: true })}>
             {turns.map((turn, i) => <View key={i} style={s.turn}>
               <Text selectable style={s.prompt}><Text style={{ color: c.orange }}>❯ </Text>{turn.prompt}</Text>
-              <Text selectable style={s.text}>{turn.answer}</Text>
+              <Markdown text={turn.answer} />
             </View>)}
             {pending ? <View style={s.turn}>
               <Text style={s.prompt}><Text style={{ color: c.orange }}>❯ </Text>{pending}</Text>
@@ -200,7 +201,6 @@ const s = StyleSheet.create({  flex: { flex: 1 },
   messages: { paddingHorizontal: 16, paddingTop: 16, paddingBottom: 24, gap: 22 },
   turn: { gap: 8 },
   prompt: { fontFamily: f.medium, fontSize: 14, lineHeight: 21, color: c.text },
-  text: { fontFamily: f.regular, fontSize: 14, lineHeight: 22, color: c.soft, paddingLeft: 17 },
   working: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingLeft: 17 },
   note: { marginHorizontal: 18, flexDirection: 'row', alignItems: 'center', gap: 12, marginVertical: 6 },
   noteText: { flex: 1, color: c.muted, fontSize: 12, fontFamily: f.medium, lineHeight: 18 },

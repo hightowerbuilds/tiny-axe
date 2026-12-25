@@ -106,6 +106,16 @@ test.describe('sessions', () => {
     await expect(page.getByText('Reply to Second message')).toBeVisible();
   });
 
+  test('replies show formatted Markdown instead of raw symbols', async ({ page }) => {
+    await say(page, '**bold words** and `npm test`\n\n## Steps\n\n- first\n- second\n\n```sh\nnpm run bridge\n```');
+    await expect(page.getByText('bold words', { exact: true })).toBeVisible();
+    await expect(page.getByText('npm test', { exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Steps', exact: true })).toBeVisible();
+    await expect(page.getByText('•')).toHaveCount(2);
+    await expect(page.getByText('npm run bridge', { exact: true })).toBeVisible();
+    await expect(page.getByText('Reply to bold words and npm test', { exact: true })).toBeVisible();
+  });
+
   test('an agent keeps working after you leave, then shows as done until viewed', async ({ page }) => {
     let release!: () => void;
     hold = new Promise(resolve => { release = resolve; });
