@@ -1,7 +1,7 @@
 defmodule TinyAxe.Login do
   @moduledoc """
   Starts the bridge when you log in to this Mac, so phones can connect after a restart without
-  opening anything, as long as its address on the network is the same. It is off until you turn it on in the terminal app.
+  opening anything. It is off until you turn it on in the terminal app.
 
   On means there is a file in `~/Library/LaunchAgents`, which macOS reads at login; off means
   there isn't. macOS runs Elixir itself, not a script: programs it starts at login may not read
@@ -68,7 +68,7 @@ defmodule TinyAxe.Login do
     {:ok, _} = Application.ensure_all_started(:inets)
     network(nil)
 
-    case Daemon.find() || Daemon.start() do
+    case Daemon.again() || Daemon.start() do
       {:error, message} -> IO.puts("#{DateTime.utc_now()} #{message}")
       _ -> :ok
     end

@@ -125,6 +125,7 @@ defmodule TinyAxe.TUI do
   end
 
   defp carry_out_one(:start, s), do: manage(s, fn _ -> Daemon.start() end)
+  defp carry_out_one(:find, s), do: manage(s, fn _ -> if(b = Daemon.again(), do: {:ok, b}, else: {:error, "The bridge stopped answering."}) end)
   defp carry_out_one(:restart, s), do: manage(s, fn b -> with :ok <- stop(b), do: Daemon.start() end)
   defp carry_out_one(:new_code, s), do: manage(s, fn b -> with :ok <- stop(b), do: Daemon.start(["--new-code"]) end)
   defp carry_out_one(:stop, s), do: manage(s, fn b -> with :ok <- stop(b), do: :stopped end)
@@ -145,7 +146,7 @@ defmodule TinyAxe.TUI do
 
   defp connect do
     me = self()
-    spawn(fn -> send(me, {:bridge, if(found = Daemon.find(), do: {:ok, found}, else: Daemon.start())}) end)
+    spawn(fn -> send(me, {:bridge, if(found = Daemon.again(), do: {:ok, found}, else: Daemon.start())}) end)
   end
 
   defp leave(code) do

@@ -448,3 +448,36 @@ test('the folder Tiny Axe was opened in on the computer is the first choice for 
   await page.getByLabel(`Work in ${name}, open on the computer`).tap();
   await expect(page.getByText(new RegExp('● claude · ' + name))).toBeVisible();
 });
+
+test('when the computer gets a new address, the phone finds it by name and remembers it', async ({ page }) => {
+  test.skip(!elixir, 'Only the Elixir bridge gives its network name.');
+  const [, , , port, key] = pairing.split(':');
+  // The bridge as seen from the phone: first at 10.9.9.9, then only by name and at its new address.
+  let gone = false;
+  let byName = 0;
+  const pass = async (route: import('@playwright/test').Route) => {
+    const res = await fetch(`http://127.0.0.1:${port}/v1/chat`, { method: 'POST', body: route.request().postData() ?? '' });
+    await route.fulfill({ status: res.status, body: await res.text(), headers: { 'access-control-allow-origin': '*' } });
+  };
+  // Like a real address nobody has any more, it never answers.
+  await page.route(`http://10.9.9.9:${port}/**`, route => gone ? undefined : pass(route));
+  await page.route(url => url.hostname.endsWith('.local'), route => { byName++; return pass(route); });
+
+  await page.goto('/');
+  await expect(page.getByText('npm run tui')).toBeVisible({ timeout: 60000 });
+  await pair(page, `tinyaxe:1:10.9.9.9:${port}:${key}`);
+  await expect(page.getByText('● online')).toBeVisible();
+  await page.getByRole('button', { name: 'New session' }).tap();
+  await page.getByRole('button', { name: 'Claude', exact: true }).tap();
+  await page.getByLabel('Just chat, no folder').tap();
+  await say(page, 'Before');
+  await expect(page.getByText(/to Before/)).toBeVisible();
+  expect(byName).toBe(0);
+
+  gone = true;
+  await page.getByLabel('Back to sessions').tap();
+  await expect.poll(() => byName, { timeout: 10000 }).toBeGreaterThan(0);
+  await expect(page.getByText('● online')).toBeVisible();
+  await page.getByRole('tab', { name: /settings/i }).tap();
+  await expect(page.getByText(`in use · 127.0.0.1:${port}`)).toBeVisible();
+});

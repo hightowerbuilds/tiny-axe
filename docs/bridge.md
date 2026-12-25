@@ -76,7 +76,12 @@ found one running.
 - **`TinyAxe.Daemon`** starts the bridge with `nohup`, so it outlives the app and its terminal.
   A running bridge writes its process id and address to `~/.tiny-axe/bridge.json`; its output
   goes to `bridge.log`, which never holds the code. Starting one ends any that no longer answers,
-  such as after a change of network.
+  after giving it time to move.
+- **`TinyAxe.Network`** follows this computer's address. When it changes, only the listener moves,
+  so agents keep working. `ping` and `sessions` tell phones the computer's `.local` name (`local`),
+  and `ping` its address (`at`). A phone whose computer goes quiet for three seconds asks that name,
+  sealed with the same key, and saves the new address. A prompt is never sent twice that way.
+  With `TINY_AXE_HOST` set, the address stays as chosen.
 - **`TinyAxe.Login`** starts it at login on a Mac, when turned on in the app: a file in
   `~/Library/LaunchAgents` runs Elixir, which waits for a network, starts the same background
   bridge and ends. It runs Elixir and not a script because macOS keeps scripts started at login

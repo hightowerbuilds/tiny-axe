@@ -12,13 +12,14 @@ import History from './src/History';
 import DogEars from './src/DogEars';
 import Settings from './src/Settings';
 import { colors as c, fonts as f, vibrate } from './src/theme';
-import { addComputer, exchange, loadComputers, removeComputer, saveComputers, type Computers } from './src/client';
+import { addComputer, keyOf, learn, loadComputers, moveComputer, reach, removeComputer, saveComputers, type Computers } from './src/client';
 import { decodePair } from './src/protocol';
 import type { Folder, Pair, ProviderStatus, Request, SessionInfo } from './src/protocol';
 import type { OpenSession } from './src/sessions';
 
 type Tab = 'sessions' | 'history' | 'dogears' | 'settings';
 // While an agent works, the list checks back this often to catch it finishing.
+const RETRY_MS = 8000;
 const LIST_POLL_MS = 3500;
 
 export default function App() {
@@ -61,11 +62,12 @@ function Shell() {
   const [start, setStart] = useState<{ name: string; path: string } | undefined>();
   const current = useRef(pair);
   current.current = pair;
+  const saved = useRef(computers);
   const inflight = useRef(new Set<AbortController>());
 
   useEffect(() => {
     let alive = true;
-    loadComputers().then(saved => { if (alive) setComputers(saved); })
+    loadComputers().then(list => { if (alive) { saved.current = list; setComputers(list); } })
       .catch(() => setError('Couldn’t restore your computers. Sign in to them again in Settings.'))
       .finally(() => { if (alive) setReady(true); });
     return () => {
@@ -81,8 +83,11 @@ function Shell() {
     const controller = new AbortController();
     inflight.current.add(controller);
     try {
-      const reply = await exchange(target, body, controller);
-      return current.current === target ? reply : null;
+      const local = saved.current.list.find(x => keyOf(x.code) === target.key)?.local;
+      const reply = await reach(target, local, body, controller,
+        address => store(moveComputer(saved.current, target.key, address)));
+      // The key is the computer: its address may have changed on the way.
+      return current.current?.key === target.key ? reply : null;
     } finally {
       inflight.current.delete(controller);
     }
@@ -96,6 +101,9 @@ function Shell() {
       if (reply?.kind !== 'sessions') return;
       setSessions(reply.sessions);
       setHost(reply.host);
+      // The computer's own names keep the saved list up to date.
+      const next = current.current && learn(saved.current, current.current.key, reply.host, reply.local);
+      if (next && next !== saved.current) void store(next);
       setOnline(true);
       setError('');
     } catch (err) {
@@ -113,6 +121,12 @@ function Shell() {
     const timer = setInterval(() => void refreshSessions(true), LIST_POLL_MS);
     return () => clearInterval(timer);
   }, [home, anyWorking]);
+  // Offline, it keeps trying: the computer may be waking up or changing address.
+  useEffect(() => {
+    if (!home || online !== false) return;
+    const timer = setInterval(() => void refreshSessions(true), RETRY_MS);
+    return () => clearInterval(timer);
+  }, [home, online]);
 
   async function loadProviders(fresh = false) {
     if (!current.current || (providers && !fresh)) return;
@@ -129,28 +143,22 @@ function Shell() {
     }
   }
 
-  // The active computer reports its own name, which keeps the saved list up to date.
-  useEffect(() => {
-    const active = computers.list.find(x => x.code === computers.active);
-    if (!host || !active || active.name === host) return;
-    void store({ ...computers, list: computers.list.map(x => x === active ? { ...x, name: host } : x) });
-  }, [host]);
-
   async function store(next: Computers) {
-    await saveComputers(next);
+    saved.current = next;
     setComputers(next);
+    await saveComputers(next);
   }
   async function addOne(code: string, name: string) {
-    await store(addComputer(computers, code, name));
+    await store(addComputer(saved.current, code, name));
     reset();
   }
   async function removeOne(code: string) {
-    await store(removeComputer(computers, code));
+    await store(removeComputer(saved.current, code));
     if (code === computers.active) reset();
   }
   function pickOne(code: string) {
     if (code === computers.active) return;
-    void store({ ...computers, active: code });
+    void store({ ...saved.current, active: code });
     reset();
   }
 

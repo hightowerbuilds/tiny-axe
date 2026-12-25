@@ -62,10 +62,11 @@ export type Request =
   | { kind: 'order-dogears'; ids: string[] }
   | { kind: 'providers' };
 export type Reply =
-  | { kind: 'ready'; host: string; features?: string[] }
+  // local: the computer's name on the network, to find it by when its address changes. at: where it is now.
+  | { kind: 'ready'; host: string; features?: string[]; local?: string; at?: string }
   | { kind: 'answer'; text: string; thread: string }
   | { kind: 'started'; thread: string }
-  | { kind: 'sessions'; host: string; sessions: SessionInfo[] }
+  | { kind: 'sessions'; host: string; sessions: SessionInfo[]; local?: string }
   // partial: the reply written so far while the agent works, from bridges that stream.
   | { kind: 'session'; thread: string; provider: ProviderId; turns: Turn[]; state: SessionState; pending?: string; partial?: string;
       error?: string; folder?: string; approval?: Approval; steps?: string[];

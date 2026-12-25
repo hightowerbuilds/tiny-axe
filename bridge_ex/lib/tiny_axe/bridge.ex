@@ -12,7 +12,7 @@ defmodule TinyAxe.Bridge do
   Options: `:name`, `:key` (64 hex), `:host` (name shown on the phone), `:ip` (tuple),
   `:port` (0 picks one), `:db` (path or ":memory:"), `:agents` (provider id => agent) and
   `:providers` (a zero-arity function returning statuses) and `:limits` (requests and failures
-  allowed per address each minute, for tests).
+  allowed per address each minute, for tests). `watch/2` then keeps up with a changing address.
   """
   def start_link(opts) do
     name = Keyword.fetch!(opts, :name)
@@ -46,6 +46,26 @@ defmodule TinyAxe.Bridge do
     port
   end
 
+  @doc "Starts `TinyAxe.Network` for this bridge, once its address and port are known."
+  def watch(name, opts), do: Supervisor.start_child(name, {TinyAxe.Network, [bridge: name] ++ opts})
+
+  @doc "Moves the listener to another address. Everything else keeps running."
+  def listen(name, address, port) do
+    {:ok, ip} = address |> String.to_charlist() |> :inet.parse_ipv4strict_address()
+    Supervisor.terminate_child(name, :http)
+    Supervisor.delete_child(name, :http)
+    if match?({:ok, _}, Supervisor.start_child(name, http(name, ip, port))), do: :ok, else: :error
+  end
+
+  defp http(name, ip, port) do
+    Supervisor.child_spec(
+      {Bandit, plug: {TinyAxe.Router, name}, ip: ip, port: port, startup_log: false,
+       # Requests are short; one that was cut off by the change of address isn't waited for.
+       thousand_island_options: [read_timeout: 10_000, shutdown_timeout: 2_000]},
+      id: :http
+    )
+  end
+
   @doc "The folder agent CLIs run in. It stays the same so CLI sessions can resume after restarts."
   def workdir do
     dir = Path.join(TinyAxe.Identity.home(), "scratch")
@@ -69,15 +89,7 @@ defmodule TinyAxe.Bridge do
       {TinyAxe.Limiter, name: ctx.limiter, limits: Keyword.get(opts, :limits, %{})},
       {TinyAxe.Providers, name: ctx.providers, check: Keyword.get(opts, :providers, &TinyAxe.Providers.check/0)},
       {TinyAxe.Sessions, ctx},
-      Supervisor.child_spec(
-        {Bandit,
-         plug: {TinyAxe.Router, ctx.name},
-         ip: Keyword.get(opts, :ip, {127, 0, 0, 1}),
-         port: Keyword.get(opts, :port, 0),
-         startup_log: false,
-         thousand_island_options: [read_timeout: 10_000]},
-        id: :http
-      )
+      http(ctx.name, Keyword.get(opts, :ip, {127, 0, 0, 1}), Keyword.get(opts, :port, 0))
     ]
 
     Supervisor.init(children, strategy: :rest_for_one)

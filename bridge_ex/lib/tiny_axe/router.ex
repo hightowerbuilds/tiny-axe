@@ -62,9 +62,11 @@ defmodule TinyAxe.Router do
   defp dispatch(ctx, %{"kind" => "ping"}),
     do: %{kind: "ready", host: ctx.host,
       features: ["sessions", "providers", "background", "folders", "approvals", "history", "rename", "dogears", "browse", "activity"]}
+      |> Map.merge(TinyAxe.Network.about(ctx.name))
 
   defp dispatch(ctx, %{"kind" => "sessions"}),
     do: %{kind: "sessions", host: ctx.host, sessions: summaries(ctx, Sessions.list(ctx))}
+      |> maybe(:local, TinyAxe.Network.about(ctx.name)[:local])
 
   # Sessions moved to History: the same summaries, with `ended`, when each was moved there.
   defp dispatch(ctx, %{"kind" => "history"}),

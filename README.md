@@ -121,7 +121,8 @@ which window that is. `tiny-axe-tui --here` moves it to the window you are in.
 
 Quitting leaves the bridge running, so phones stay connected. After the computer restarts, open
 Tiny Axe once to start it again, or press `l` once to have it start whenever you log in (on a Mac).
-If your network gives the computer a new address, scan its code again.
+If your network gives the computer a new address, the bridge moves to it and the phone finds it by the
+computer's name (such as `studio.local`), with no new code to scan. That needs both on the same network.
 Prompting happens only on the phone.
 
 On the first run, open the phone app and tap **scan code** (or press `c` and tap **paste code**). That signs

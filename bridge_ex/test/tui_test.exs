@@ -215,7 +215,11 @@ defmodule TinyAxe.TUITest do
   end
 
   test "a stopped, older or lost bridge says what to do, and quitting only quits" do
-    {down, []} = Model.news(up(), {:reply, :activity, {:error, :down}})
+    # It may only be moving to a new address, so it looks for a while first.
+    {lost, [:find]} = Model.news(up(), {:reply, :activity, {:error, :down}})
+    assert screen(lost) =~ "Looking for the bridge"
+    assert {%{status: :up}, _} = Model.news(lost, {:bridge, {:ok, @bridge}})
+    {down, []} = Model.news(lost, {:bridge, {:error, "The bridge stopped answering."}})
     assert screen(down) =~ "stopped answering" and screen(down) =~ "start the bridge"
     assert {%{status: :starting}, [:start]} = Model.key(down, :enter)
     {old, []} = Model.new() |> Model.news({:bridge, {:ok, %{@bridge | features: ["sessions"]}}})

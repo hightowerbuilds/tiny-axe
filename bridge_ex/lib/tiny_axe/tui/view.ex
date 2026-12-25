@@ -34,6 +34,7 @@ defmodule TinyAxe.TUI.View do
       case m.status do
         :up -> {"● running ", :green}
         :starting -> {"#{spin(m)} starting ", :amber}
+        :lost -> {"#{spin(m)} reconnecting ", :amber}
         :old -> {"▲ needs a restart ", :amber}
         :stopped -> {"○ stopped ", :red}
       end
@@ -99,6 +100,8 @@ defmodule TinyAxe.TUI.View do
   # Screens
 
   defp screen(%{status: :starting} = m, _w, _h), do: [[], [{spin(m), :amber}, {" Starting the bridge…", :soft}]]
+
+  defp screen(%{status: :lost} = m, _w, _h), do: [[], [{spin(m), :amber}, {" Looking for the bridge…", :soft}]]
 
   defp screen(%{status: :old}, w, _h),
     do: [[] | para("The bridge that is running is from before this app. Press r to restart it. Your phones stay signed in.", w, :soft)] ++ [[], big("restart the bridge", "r")]

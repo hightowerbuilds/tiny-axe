@@ -26,6 +26,26 @@ defmodule TinyAxe.Daemon do
     end
   end
 
+  @doc """
+  Like `find/0`, but a bridge that is running and doesn't answer gets a while to move to this
+  computer's new address (`TinyAxe.Network`).
+  """
+  def again(tries \\ 20) do
+    case find() do
+      nil -> if tries > 0 and running?(), do: (Process.sleep(1_000); again(tries - 1))
+      bridge -> bridge
+    end
+  end
+
+  defp running? do
+    with {:ok, json} <- File.read(file()), {:ok, %{"pid" => pid}} <- JSON.decode(json), do: bridge?(pid), else: (_ -> false)
+  end
+
+  defp bridge?(pid) do
+    {command, _} = System.cmd("ps", ["-o", "command=", "-p", to_string(pid)], stderr_to_stdout: true)
+    command =~ "tiny_axe.bridge"
+  end
+
   defp target(ip, port) do
     case File.read(Path.join(Identity.home(), "bridge-key")) do
       {:ok, key} -> %{address: ip, port: port, key: String.trim(key)}
@@ -39,7 +59,7 @@ defmodule TinyAxe.Daemon do
       {:error, "Connect this computer to Wi-Fi or a network first."}
     else
       File.mkdir_p!(Identity.home())
-      # One that no longer answers, say because the computer changed networks, goes first:
+      # One that no longer answers goes first:
       # two bridges would share the same sessions.
       with {:ok, json} <- File.read(file()), {:ok, %{"pid" => pid}} <- JSON.decode(json), do: stop(%{pid: pid})
       File.rm(file())
@@ -77,9 +97,7 @@ defmodule TinyAxe.Daemon do
 
   @doc "Stops the bridge this file describes, after checking the process really is one."
   def stop(%{pid: pid}) do
-    {command, _} = System.cmd("ps", ["-o", "command=", "-p", to_string(pid)], stderr_to_stdout: true)
-
-    if command =~ "tiny_axe.bridge" do
+    if bridge?(pid) do
       System.cmd("kill", ["-TERM", to_string(pid)], stderr_to_stdout: true)
       gone(pid, 50)
     else

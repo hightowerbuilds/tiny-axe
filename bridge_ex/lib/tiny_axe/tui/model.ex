@@ -3,8 +3,8 @@ defmodule TinyAxe.TUI.Model do
   What the terminal app knows and how keys and news from the bridge change it. Pure: `key/2`
   and `news/2` return the new model and a list of things to do, which `TinyAxe.TUI` carries out:
 
-  `{:ask, tag, body}` sends the bridge a request, `:start`, `:stop`, `:restart` and `:new_code`
-  manage it, `{:copy, text}` fills the clipboard, `{:run, command}` leaves the screen to run a
+  `{:ask, tag, body}` sends the bridge a request, `:start`, `:stop`, `:restart`, `:find` and
+  `:new_code` manage it, `{:copy, text}` fills the clipboard, `{:run, command}` leaves the screen to run a
   command in the terminal, `{:mouse, on}` turns the mouse on or off, `{:login, on}`
   whether the bridge starts at login, and `:quit` ends the app. The bridge keeps running after that.
 
@@ -203,9 +203,9 @@ defmodule TinyAxe.TUI.Model do
   def news(m, {:bridge, :stopped}), do: {%{m | bridge: nil, status: :stopped, problem: nil, sessions: [], session: nil, phones: []}, []}
   def news(m, {:bridge, {:error, message}}), do: {%{m | bridge: nil, status: :stopped, problem: message}, []}
 
-  # A bridge that stops answering was stopped, or its computer changed networks.
+  # A bridge that stops answering was stopped, or is moving to this computer's new address.
   def news(m, {:reply, _tag, {:error, :down}}) do
-    if m.bridge, do: news(m, {:bridge, {:error, "The bridge stopped answering."}}), else: {m, []}
+    if m.bridge, do: {%{m | bridge: nil, status: :lost}, [:find]}, else: {m, []}
   end
 
   def news(m, {:reply, :activity, {:ok, %{"kind" => "activity"} = a}}) do

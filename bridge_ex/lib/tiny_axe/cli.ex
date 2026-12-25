@@ -76,7 +76,11 @@ defmodule TinyAxe.CLI do
 
     port = Bridge.port(TinyAxe.Main)
     pairing = "tinyaxe:1:#{ip}:#{port}:#{key}"
-    TinyAxe.Daemon.started(%{address: ip, port: port, name: name})
+    started = &TinyAxe.Daemon.started(%{address: &1, port: port, name: name})
+    started.(ip)
+    # An address chosen by hand stays.
+    look = if System.get_env("TINY_AXE_HOST"), do: nil, else: &local_ip/0
+    {:ok, _} = Bridge.watch(TinyAxe.Main, address: ip, port: port, local: &TinyAxe.Network.local_name/0, look: look, moved: started)
     IO.puts("Tiny Axe bridge on #{name} (#{ip}:#{port})")
 
     cond do
