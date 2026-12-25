@@ -130,15 +130,21 @@ defmodule TinyAxe.AccessTest do
     assert Claude.args("id", "/tmp/mcp.json") |> Enum.take(-2) == ["--resume", "id"]
   end
 
-  test "the approval tool asks the session over its socket and answers Claude" do
+  test "the approval tool asks the agent's Runner over its socket and answers Claude" do
     test = self()
 
-    # The approvals run inside a task, as they do for a real agent.
+    # The approvals run inside a task, as they do for a real agent, which passes questions on.
     task =
       Task.async(fn ->
         approvals = Approvals.open(test)
         send(test, {:config, approvals.config})
-        receive do: (:done -> approvals.close.())
+        relay = fn relay ->
+          receive do
+            {:approval_ask, _, _, _} = ask -> send(test, ask); relay.(relay)
+            :done -> approvals.close.()
+          end
+        end
+        relay.(relay)
       end)
 
     assert_receive {:config, config}
@@ -155,9 +161,9 @@ defmodule TinyAxe.AccessTest do
     input = %{"command" => "rm -rf build", "description" => "Clean the build"}
     rpc.(%{id: 3, method: "tools/call", params: %{name: "approve", arguments: %{tool_name: "Bash", input: input}}})
 
-    assert_receive {:agent_approval, _, %{id: call, tool: "Bash", input: ^input, reply: reply}}, 5000
+    assert_receive {:approval_ask, from, "Bash", ^input}, 5000
     assert Approvals.describe("Bash", input, nil) == %{summary: "rm -rf build", detail: "Clean the build"}
-    send(reply, {:approval_answer, call, false, "Denied on the phone."})
+    send(from, {:approval_answer, false, "Denied on the phone."})
 
     replies = collect(port, "", 3)
     assert replies[1]["result"]["serverInfo"]["name"] == "tinyaxe"

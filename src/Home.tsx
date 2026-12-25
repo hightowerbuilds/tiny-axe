@@ -146,9 +146,7 @@ function AgentSheet({ providers, providersError, folders, onLoadProviders, onSet
 function FolderSheet({ agent, folders, close, back, pick }:
   { agent: ProviderId; folders: Folder[]; close: () => void; back: () => void; pick: (folder?: Folder) => void }) {
   const name = providerName(agent).toLowerCase();
-  // Claude asks you before each edit or command. The others can read a folder but not change it yet.
-  const note = agent === 'claude' ? 'Claude can edit files and run commands there, each after your OK.'
-    : `${providerName(agent)} can read the folder but not change it yet.`;
+  const note = `${providerName(agent)} can read the folder on its own, and edit files and run commands there, each after your OK.`;
   return (
     <Modal animationType="slide" transparent onRequestClose={close}>
       <View style={s.backdrop}>

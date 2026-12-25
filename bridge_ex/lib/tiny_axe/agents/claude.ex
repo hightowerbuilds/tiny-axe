@@ -53,7 +53,8 @@ defmodule TinyAxe.Agents.Claude do
         try do
           # Waiting on the phone can take a while; Claude shouldn't give up on the approval tool first.
           Runner.run(%{exe: executable(), args: args(cli, approvals.config), input: prompt, cd: folder,
-            env: %{"MCP_TOOL_TIMEOUT" => "660000"}, handle: &handle/2, finish: &finish/2}, session)
+            env: %{"MCP_TOOL_TIMEOUT" => "660000"}, timeout: Runner.folder_timeout(), handle: &handle/2,
+            finish: &finish/2}, session)
         after
           approvals.close.()
         end

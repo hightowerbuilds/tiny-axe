@@ -242,6 +242,7 @@ function verb(tool: string) {
   if (tool === 'Write') return 'write a file';
   if (tool === 'Edit' || tool === 'MultiEdit' || tool === 'NotebookEdit') return 'edit a file';
   if (tool === 'WebFetch') return 'fetch a web page';
+  if (tool === 'Patch') return 'change files';
   return 'use ' + tool;
 }
 

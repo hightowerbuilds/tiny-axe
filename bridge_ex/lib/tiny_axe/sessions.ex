@@ -46,6 +46,14 @@ defmodule TinyAxe.Sessions do
   end
 
   @impl true
+  def format_status(status), do: Map.update(status, :state, nil, &hide_key/1)
+
+  @doc false
+  def hide_key(%{key: _} = ctx), do: %{ctx | key: "(hidden)"}
+  def hide_key(%{ctx: ctx} = state), do: %{state | ctx: hide_key(ctx)}
+  def hide_key(state), do: state
+
+  @impl true
   def init(ctx) do
     for id <- Store.ids(ctx.store), do: find(ctx, id)
     {:ok, ctx}

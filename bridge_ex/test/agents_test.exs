@@ -58,4 +58,79 @@ defmodule TinyAxe.AgentsTest do
       assert {:error, :failed} = Google.run("break", nil, self())
     end
   end
+
+  describe "in a project folder" do
+    setup do
+      folder = Path.join(System.tmp_dir!(), "tiny-axe-folder-#{System.unique_integer([:positive])}")
+      File.mkdir_p!(folder)
+      on_exit(fn -> File.rm_rf(folder) end)
+      # Its real path, as `--allow` saves it and as the CLIs report it (macOS links /var to /private/var).
+      {real, 0} = System.cmd("pwd", ["-P"], cd: folder)
+      %{folder: String.trim(real)}
+    end
+
+    # Runs the agent like a session would, answering its one question with `allow`.
+    defp run_answering(module, cli, folder, allow) do
+      test = self()
+      task = Task.async(fn -> module.run("change it", cli, test, %{folder: folder}) end)
+      assert_receive {:agent_approval, _, %{id: id, reply: reply} = request}, 5000
+      send(reply, {:approval_answer, id, allow, nil})
+      {Task.await(task, 10_000), request}
+    end
+
+    defp sent(folder), do: folder |> Path.join("fake-log.jsonl") |> File.read!() |> String.split("\n", trim: true) |> Enum.map(&JSON.decode!/1)
+
+    test "Codex asks before changing a file, with your own MCP servers and apps switched off", %{folder: folder} do
+      {result, request} = run_answering(Codex, nil, folder, true)
+      assert result == {:ok, "Changed it.", "folder-thread"}
+      assert request.tool == "Patch"
+      assert TinyAxe.Agents.Approvals.describe(request.tool, request.input, folder) ==
+               %{summary: "edit README.md", detail: "README.md\n@@ -1 +1 @@\n-old\n+new"}
+
+      log = sent(folder)
+      start = Enum.find(log, &(&1["method"] == "thread/start"))["params"]
+      assert start["cwd"] == folder and start["sandbox"] == "read-only" and start["approvalPolicy"] == "on-request"
+      assert start["config"] == %{"features" => %{"apps" => false}, "mcp_servers" => %{"cephalopod" => %{"enabled" => false}}}
+      refute inspect(log) =~ "never-forwarded"
+      # A question it can't answer from the phone gets a polite no rather than a hang.
+      assert Enum.find(log, &(&1["id"] == 7))["error"]["code"] == -32601
+      assert Enum.find(log, &(&1["id"] == 0))["result"] == %{"decision" => "accept"}
+    end
+
+    test "Codex resumes its thread and carries on after a denial", %{folder: folder} do
+      {result, _} = run_answering(Codex, "old-thread", folder, false)
+      assert result == {:ok, "Left it.", "old-thread"}
+      log = sent(folder)
+      assert Enum.find(log, &(&1["method"] == "thread/resume"))["params"]["threadId"] == "old-thread"
+      assert Enum.find(log, &(&1["id"] == 0))["result"] == %{"decision" => "decline"}
+    end
+
+    test "Gemini asks before writing a file and streams the reply around it", %{folder: folder} do
+      {result, request} = run_answering(Google, nil, folder, true)
+      assert result == {:ok, "Writing notes.\n\nWrote notes.txt.", "folder-session"}
+      assert TinyAxe.Agents.Approvals.describe(request.tool, request.input, folder) ==
+               %{summary: "create notes.txt", detail: "notes.txt\n+ apples"}
+
+      log = sent(folder)
+      assert Enum.find(log, &(&1["method"] == "session/new"))["params"] == %{"cwd" => folder, "mcpServers" => []}
+      assert Enum.find(log, &(&1["id"] == "p1"))["result"] == %{"outcome" => %{"outcome" => "selected", "optionId" => "allow"}}
+    end
+
+    test "Gemini skips the replayed history and says so when it stops after a denial", %{folder: folder} do
+      {result, _} = run_answering(Google, "folder-session", folder, false)
+      assert result == {:ok, "Writing notes.", "folder-session"}
+      assert Enum.find(sent(folder), &(&1["method"] == "session/load"))["params"]["sessionId"] == "folder-session"
+      assert Enum.find(sent(folder), &(&1["id"] == "p1"))["result"]["outcome"]["optionId"] == "deny"
+    end
+
+    test "no answer is a denial, and the time waiting doesn't count against the limit", %{folder: folder} do
+      # Ten minutes is too long for a test; the Runner's timer message stands in for it.
+      test = self()
+      task = Task.async(fn -> Codex.run("change it", nil, test, %{folder: folder}) end)
+      assert_receive {:agent_approval, runner, %{id: id}}, 5000
+      send(runner, {:approval_timeout, id})
+      assert_receive {:agent_approval_closed, ^runner, ^id}
+      assert Task.await(task, 10_000) == {:ok, "Left it.", "folder-thread"}
+    end
+  end
 end

@@ -1,5 +1,7 @@
 #!/bin/sh
 # Stands in for `codex exec --json`, replaying the events a real run printed.
+# In a project folder the bridge talks to `app-server` instead: that stand-in is fake-codex-app-server.mjs.
+[ "$1" = "app-server" ] && exec node "$(dirname "$0")/fake-codex-app-server.mjs"
 prompt=$(cat)
 case "$*" in
   "exec --json --sandbox read-only --skip-git-repo-check -") thread=new-thread ;;

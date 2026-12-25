@@ -1,6 +1,8 @@
 #!/bin/sh
 # Stands in for `agy --input-format stream-json --output-format stream-json`, replaying the
 # events a real run printed: text deltas, a tool step between two answers, and the result.
+# In a project folder the bridge talks to `acp` instead: that stand-in is fake-agy-acp.mjs.
+[ "$1" = "acp" ] && exec node "$(dirname "$0")/fake-agy-acp.mjs"
 input=$(cat)
 case "$*" in
   "--input-format stream-json --output-format stream-json --disable-slash-commands --sandbox") id=new-conv ;;

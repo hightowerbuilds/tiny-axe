@@ -28,6 +28,10 @@ defmodule TinyAxe.Session do
   def stop_job(pid), do: GenServer.call(pid, :stop)
   def delete(pid), do: GenServer.call(pid, :delete)
 
+  # A crash report prints the state; the bridge's key stays out of it.
+  @impl true
+  def format_status(status), do: Map.update(status, :state, nil, &TinyAxe.Sessions.hide_key/1)
+
   @impl true
   def init({ctx, id}) do
     Process.flag(:trap_exit, true)
@@ -122,6 +126,13 @@ defmodule TinyAxe.Session do
 
   def handle_info({:agent_partial, pid, text}, %{job: %{task: %{pid: pid}} = job} = s) when is_binary(text),
     do: {:noreply, %{s | job: %{job | partial: text}}}
+
+  # Nobody answered in time, so the Runner denied it.
+  def handle_info({:agent_approval_closed, pid, id}, %{job: %{task: %{pid: pid}} = job} = s) do
+    s = %{s | job: %{job | approvals: Enum.reject(job.approvals, &(&1.id == id))}}
+    publish(s)
+    {:noreply, s}
+  end
 
   # The agent wants to use a tool and waits until the phone answers.
   def handle_info({:agent_approval, pid, request}, %{job: %{task: %{pid: pid}} = job} = s) do

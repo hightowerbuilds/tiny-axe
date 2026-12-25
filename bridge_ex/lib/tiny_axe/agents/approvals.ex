@@ -5,17 +5,16 @@ defmodule TinyAxe.Agents.Approvals do
   For one agent run this opens a Unix socket in a private folder (`0700`) and writes an MCP
   config naming `priv/approve-mcp.mjs`, the approval tool Claude calls through its own
   `--permission-prompt-tool` flag. Each question arrives on the socket with a one-time token,
-  goes to the session as `{:agent_approval, task, request}`, and waits for
-  `{:approval_answer, allow, message}`. No answer in 10 minutes is a denial.
+  goes to the agent's Runner, which shows it on the phone and sends back
+  `{:approval_answer, allow, message}` (a denial after 10 minutes without an answer).
 
   Everything here is linked to the agent's task, so a stop, crash or finish closes it all.
   """
 
-  @wait 600_000
   @max_request 8_000_000
 
   @doc "Opens the socket and returns `%{config: path, env: [...], close: fun}`, or nil when Node is missing."
-  def open(session) do
+  def open(_session) do
     node = TinyAxe.Agents.Runner.find("node")
     script = Application.app_dir(:tiny_axe, "priv/approve-mcp.mjs")
 
@@ -31,7 +30,7 @@ defmodule TinyAxe.Agents.Approvals do
 
       File.chmod(socket, 0o600)
       task = self()
-      spawn_link(fn -> accept(listen, token, session, task) end)
+      spawn_link(fn -> accept(listen, token, task) end)
 
       config = Path.join(dir, "mcp.json")
       File.write!(config, "")
@@ -44,21 +43,21 @@ defmodule TinyAxe.Agents.Approvals do
     end
   end
 
-  defp accept(listen, token, session, task) do
+  defp accept(listen, token, task) do
     case :gen_tcp.accept(listen) do
       {:ok, conn} ->
         # A question that goes wrong denies itself; it never takes the agent down with it.
-        pid = spawn(fn -> receive(do: (:go -> answer(conn, token, session, task))) end)
+        pid = spawn(fn -> receive(do: (:go -> answer(conn, token, task))) end)
         :ok = :gen_tcp.controlling_process(conn, pid)
         send(pid, :go)
-        accept(listen, token, session, task)
+        accept(listen, token, task)
 
       {:error, _} ->
         :ok
     end
   end
 
-  defp answer(conn, token, session, task) do
+  defp answer(conn, token, task) do
     watch = Process.monitor(task)
 
     reply =
@@ -66,14 +65,11 @@ defmodule TinyAxe.Agents.Approvals do
            {:ok, %{"token" => given, "tool_name" => tool} = req} when is_binary(given) and is_binary(tool) <-
              JSON.decode(line),
            true <- byte_size(given) == byte_size(token) and :crypto.hash_equals(given, token) do
-        id = hex(8)
-        send(session, {:agent_approval, task, %{id: id, tool: tool, input: req["input"] || %{}, reply: self()}})
+        send(task, {:approval_ask, self(), tool, req["input"] || %{}})
 
         receive do
-          {:approval_answer, ^id, allow, message} -> %{allow: allow, message: message}
+          {:approval_answer, allow, message} -> %{allow: allow, message: message}
           {:DOWN, ^watch, :process, _, _} -> %{allow: false, message: "The agent stopped."}
-        after
-          @wait -> %{allow: false, message: "Nobody answered on the phone in time."}
         end
       else
         _ -> %{allow: false, message: "Refused."}
@@ -97,6 +93,13 @@ defmodule TinyAxe.Agents.Approvals do
 
   @doc "What the phone shows for a tool call: a one-line summary and the detail to review."
   def describe(tool, input, folder) do
+    shown(tool, input, folder)
+  rescue
+    # An agent sent something unexpected: still ask, by the tool's name.
+    _ -> %{summary: clip(to_string(tool), 300), detail: ""}
+  end
+
+  defp shown(tool, input, folder) do
     input = if is_map(input), do: input, else: %{}
     path = fn key -> relative(input[key], folder) end
 
@@ -108,15 +111,51 @@ defmodule TinyAxe.Agents.Approvals do
         "MultiEdit" -> {"edit " <> path.("file_path"), Enum.map_join(input["edits"] || [], "\n", &diff(&1["old_string"], &1["new_string"]))}
         "NotebookEdit" -> {"edit " <> path.("notebook_path"), input["new_source"]}
         "WebFetch" -> {"fetch " <> to_string(input["url"]), input["prompt"]}
+        "Patch" -> patch(input["changes"], folder)
         _ -> {tool, JSON.encode!(input)}
       end
 
     %{summary: clip(to_string(summary || tool), 300), detail: clip(to_string(detail || ""), 4000)}
   end
 
-  defp diff(old, new) do
-    lines = fn text, mark -> text |> to_string() |> String.split("\n") |> Enum.map_join("\n", &(mark <> &1)) end
-    lines.(old, "- ") <> "\n" <> lines.(new, "+ ")
+  # A set of file changes from Codex or Antigravity: each has a path, a kind and a diff, or the
+  # old and new text.
+  defp patch(changes, folder) when is_list(changes) and changes != [] do
+    changes = Enum.filter(changes, &is_map/1)
+
+    verb = fn change ->
+      case (case change["kind"] do
+              %{"type" => type} -> type
+              kind -> kind
+            end) do
+        "add" -> "create "
+        "delete" -> "delete "
+        _ -> "edit "
+      end
+    end
+
+    summary =
+      case changes do
+        [one] -> verb.(one) <> relative(one["path"], folder)
+        many -> "change #{length(many)} files"
+      end
+
+    detail =
+      Enum.map_join(changes, "\n\n", fn change ->
+        body = if is_binary(change["diff"]), do: change["diff"], else: diff(change["old"], change["new"])
+        relative(change["path"], folder) <> "\n" <> String.trim_trailing(body)
+      end)
+
+    {summary, detail}
+  end
+
+  defp patch(_changes, _folder), do: {"change files", ""}
+
+  defp diff(nil, new), do: lines(new, "+ ")
+  defp diff(old, new), do: lines(old, "- ") <> "\n" <> lines(new, "+ ")
+
+  defp lines(text, mark) do
+    text |> to_string() |> String.trim_trailing("\n") |> String.split("\n") |> Enum.map_join("\n", &(mark <> &1))
   end
 
   defp relative(path, folder) when is_binary(path) and is_binary(folder) do

@@ -93,6 +93,11 @@ Antigravity CLI.
 
 All three adapters share `TinyAxe.Agents.Runner`, which starts the CLI, feeds stdin, reads
 JSON lines, passes on the text so far and kills the CLI on stop, timeout or oversize output.
+In a project folder it also talks back: Codex's app-server and Antigravity's ACP server keep
+stdin open for JSON-RPC, and every approval, Claude's included, goes through the Runner. It
+shows the call on the phone, denies it after 10 minutes without an answer, and stops the
+clock while you decide (an agent gets 20 minutes of its own time in a folder, 165 seconds in
+chat).
 It looks for each CLI in the usual install folders (`~/.local/bin`, `~/.bun/bin`,
 `/opt/homebrew/bin` and others) as well as PATH, so a bridge started without your shell's
 PATH still finds them.
@@ -168,8 +173,8 @@ unchanged.
 | Agent | Mechanism |
 | --- | --- |
 | Claude (built) | See below. |
-| Google (`agy`) | `agy acp`: ACP is JSON-RPC over stdio, and its permission requests map straight to `tool` events. This is also the interface Section 6 names. |
-| Codex | `codex exec` can't ask anyone, so it runs read-only, in a project folder too. For approvals, use the `codex app-server` (experimental), or else limit Codex to a sandboxed folder with approvals turned off. |
+| Codex (built) | `codex app-server`, Codex's JSON-RPC interface for apps. The thread runs in the folder with a read-only sandbox and the `on-request` policy, so reads run on their own and Codex asks (`item/commandExecution/requestApproval`, `item/fileChange/requestApproval`) before anything that writes, uses the network or leaves the sandbox. An approved command runs outside the sandbox, like Claude's. Your own MCP servers and ChatGPT apps are switched off for the thread: the bridge reads only the server names from `config/read`. Replies stream word by word. |
+| Google (built) | `agy acp`, the Agent Client Protocol interface Section 6 names. It reads on its own and sends `session/request_permission` (Allow / Deny) before each file change and command. No `--sandbox` in a folder: there, an approved `git add` failed and Antigravity asked four more times before retrying outside it. `session/load` replays the history first, which the bridge skips; after a denial it may end the turn silently, and the session says so. |
 
 **Claude, as built.** In a project folder the bridge runs
 `claude -p --restricted --tools Bash,Read,Edit,Write,NotebookEdit,Glob,Grep,WebSearch,WebFetch
@@ -188,10 +193,13 @@ unchanged.
 - A call nobody answers is denied after 10 minutes (`MCP_TOOL_TIMEOUT` is 11), and stopping the
   session denies it at once. Checked with real Claude: an allowed write made the file, an
   allowed `git status` ran, a denied `rm` left the file, and Claude said it was denied.
+- Checked the same way with real Codex (an allowed write, then a denied `rm` in the resumed
+  thread) and real Antigravity (an allowed file creation, then a denied `rm` after
+  `session/load`).
 
 ## Agent access
 
-Built for Claude; Codex and Gemini read the folder but can't change it yet.
+Built for all three agents.
 
 You choose which project folders the phone may use on each computer, from the computer's own
 terminal, never from the phone: `npm run bridge -- --allow ~/code/tiny-axe`, `--remove` and
@@ -200,8 +208,8 @@ whole disk or home folder is refused, and links are resolved to the real folder.
 
 When starting a session the phone asks where the agent should work: **just chat** or one of
 the folders. Edits and commands wait for **allow** or **deny** on the phone, and each answer is
-written to the `audit` table. Still to come: Face ID before allowing (needs a new app build),
-turning approval off per folder, and approvals for Codex and Gemini.
+written to the `audit` table. Still to come: Face ID before allowing (needs a new app build)
+and turning approval off per folder.
 
 ## Several computers (built)
 

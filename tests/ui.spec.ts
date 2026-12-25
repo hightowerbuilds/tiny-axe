@@ -277,3 +277,22 @@ test('Claude works in a project folder and asks before each edit', async ({ page
   await page.getByLabel('Deny', { exact: true }).tap();
   await expect(page.getByText('Left README.md alone', { exact: true })).toBeVisible({ timeout: 10000 });
 });
+
+test('Codex asks before editing in a project folder too', async ({ page }) => {
+  test.skip(!elixir, 'Only the Elixir bridge has project folders.');
+  const studio = await startBridge(page, 'Test Studio', true);
+  await page.goto('/');
+  await expect(page.getByText('npm run bridge')).toBeVisible({ timeout: 60000 });
+  await pair(page, studio);
+  await page.getByRole('button', { name: 'New session' }).tap();
+  await page.getByRole('button', { name: 'Codex', exact: true }).tap();
+  await expect(page.getByText('Codex can read the folder on its own')).toBeVisible();
+  await page.getByRole('button', { name: 'Work in garden' }).tap();
+  await expect(page.getByText(/● codex · garden/)).toBeVisible();
+  const box = page.getByLabel('Message Codex');
+  await box.fill('edit the readme');
+  await page.getByLabel('Send', { exact: true }).tap();
+  await expect(page.getByText('codex wants to edit a file')).toBeVisible();
+  await page.getByLabel('Deny', { exact: true }).tap();
+  await expect(page.getByText('Left README.md alone', { exact: true })).toBeVisible({ timeout: 10000 });
+});

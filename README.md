@@ -123,12 +123,13 @@ timestamps and nonces against replays. The phone stores codes in the iPhone
 Keychain. Addresses, timing and message lengths remain visible on the network.
 
 **Project folders.** Agents only chat until you allow a folder on the
-computer. Then **+ new** asks where the agent should work. In a folder, Claude
-Code reads and searches on its own, but every edit, command and web fetch
-waits for **allow** or **deny** on the phone, and the session shows under
-**needs you** until you answer. Each answer is logged in the bridge's database.
-Codex and Antigravity can read a folder but not change it. Approving needs
-Node.js on the computer.
+computer. Then **+ new** asks where the agent should work. In a folder, the
+agent reads and searches on its own, but every edit and command (and, for
+Claude Code, every web fetch) waits for **allow** or **deny** on the phone, and
+the session shows under **needs you** until you answer. Each answer is logged
+in the bridge's database. Codex runs there without your own MCP servers and
+apps, so nothing it does skips the phone. Claude Code's approvals need Node.js
+on the computer.
 
 For plain chat, sending passes the reviewed text to the computer. The bridge runs the agent in
 `~/.tiny-axe/scratch`: Claude Code with tools and customizations disabled,
