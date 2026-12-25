@@ -70,8 +70,12 @@ Linux. The agents run there with that computer's own sign-ins, so your
 Claude, Codex and Gemini subscriptions stay with their official apps.
 
 On each computer, install Node 22.18+,
-[Elixir](https://elixir-lang.org/install.html) 1.19+ and
-[Claude Code](https://code.claude.com/docs/en/setup), clone Tiny Axe, then:
+[Elixir](https://elixir-lang.org/install.html) 1.19+ and the agents you use:
+[Claude Code](https://code.claude.com/docs/en/setup),
+[Codex](https://github.com/openai/codex) or
+[Antigravity CLI](https://antigravity.google/docs/install) (`agy`, Google's
+replacement for Gemini CLI). Sign each one in on the computer, clone Tiny Axe,
+then:
 
 ```sh
 npm ci
@@ -116,10 +120,11 @@ Requests and replies travel in TweetNaCl secret boxes over local HTTP, with
 timestamps and nonces against replays. The phone stores codes in the iPhone
 Keychain. Addresses, timing and message lengths remain visible on the network.
 
-Sending passes the reviewed text to the computer. The bridge runs Claude Code
-with tools and customizations disabled, in `~/.tiny-axe/scratch`, as a
+Sending passes the reviewed text to the computer. The bridge runs the agent in
+`~/.tiny-axe/scratch`: Claude Code with tools and customizations disabled,
+Codex in its read-only sandbox, and Antigravity headless in its sandbox, as a
 background job: the phone gets an answer right away and checks on the job
-every second while you watch, showing Claude's reply as it is written. It accepts follow-ups only for
+every second while you watch, showing the reply as it is written (Codex shows it a message at a time). It accepts follow-ups only for
 conversations it created. Sessions are saved in `~/.tiny-axe/bridge.db`
 (readable only by your user), so they come back after the bridge or the
 computer restarts, and Claude Code keeps its own history. A session that was

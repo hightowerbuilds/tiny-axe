@@ -82,14 +82,19 @@ installed and signed in.
 | Agent | Program | Run | Stream | Resume | Sign-in check |
 | --- | --- | --- | --- | --- | --- |
 | Claude (built) | `claude` | `-p --safe-mode --tools "" --strict-mcp-config --disable-slash-commands` | `--output-format stream-json --verbose --include-partial-messages` | `--resume <id>` | `claude auth status` |
-| Codex (next) | `codex` | `exec` with the prompt on stdin (`-`), `--cd <folder>`, `--sandbox read-only` for chat | `--json` (JSONL events) | `exec resume <id>` | `codex login status` |
-| Google (next) | `agy` (Antigravity CLI) | `-p --disable-slash-commands`, the prompt sent on stdin with `--input-format stream-json` | `--output-format stream-json` | `--conversation <id>` | `agy login --status` |
+| Codex (built) | `codex` | `exec --sandbox read-only --skip-git-repo-check -`, the prompt on stdin | `--json`: each message arrives whole, as an `item.completed` event; the `final_answer` messages are the answer | `exec resume <id>` (keeps its sandbox) | `codex login status` |
+| Google (built) | `agy` (Antigravity CLI) | `--disable-slash-commands --sandbox`, the prompt on stdin as one `{"event":"user","message":{"content":…}}` line (`--input-format stream-json`) | `--output-format stream-json`: `text_delta` pieces in `step_update` events; `result.status` must be `SUCCESS` (an error still exits 0) | `--conversation <id>` | `agy login --status` (exit code and sign-in method only; it also prints the account, which is never passed on) |
 
 **Google means `agy`, not `gemini`.** Google replaced Gemini CLI with Antigravity CLI for
-free and Google One plans on June 18, 2026. `agy` 1.6.4 is installed on this Mac. The bridge's
-sign-in check still runs `gemini --version` and reads `~/.gemini/settings.json`; it moves to
-`agy login --status`, which only reports an exit code. The phone keeps the id `gemini` so
-older apps still match; its label becomes Gemini (Antigravity).
+free and Google One plans on June 18, 2026. The phone keeps the id and the name Gemini, so
+older apps still match. If only the old `gemini` is installed, Settings says to install
+Antigravity CLI.
+
+All three adapters share `TinyAxe.Agents.Runner`, which starts the CLI, feeds stdin, reads
+JSON lines, passes on the text so far and kills the CLI on stop, timeout or oversize output.
+It looks for each CLI in the usual install folders (`~/.local/bin`, `~/.bun/bin`,
+`/opt/homebrew/bin` and others) as well as PATH, so a bridge started without your shell's
+PATH still finds them.
 
 Each adapter's exact flags and event shapes are checked against the installed CLI when it is
 built, the way the Claude stream was: capture one real run, then test the parser against a

@@ -1,0 +1,19 @@
+#!/bin/sh
+# Stands in for `codex exec --json`, replaying the events a real run printed.
+prompt=$(cat)
+case "$*" in
+  "exec --json --sandbox read-only --skip-git-repo-check -") thread=new-thread ;;
+  "exec resume --json --skip-git-repo-check old-thread -") thread=old-thread ;;
+  *) printf '%s\n' '{"type":"turn.failed","error":{"message":"wrong args"}}'; exit 1 ;;
+esac
+printf '%s\n' "{\"type\":\"thread.started\",\"thread_id\":\"$thread\"}"
+printf '%s\n' '{"type":"turn.started"}'
+if [ "$prompt" = "break" ]; then
+  printf '%s\n' '{"type":"turn.failed","error":{"message":"usage limit"}}'
+  exit 0
+fi
+[ "$prompt" = "--hi there" ] || exit 1
+printf '%s\n' '{"type":"item.completed","item":{"id":"item_0","type":"agent_message","text":"Looking into it.","phase":"commentary"}}'
+sleep 0.3
+printf '%s\n' '{"type":"item.completed","item":{"id":"item_1","type":"agent_message","text":"Hello 🌲","phase":"final_answer"}}'
+printf '%s\n' '{"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}'

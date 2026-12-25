@@ -2,7 +2,7 @@ defmodule TinyAxe.Providers do
   @moduledoc """
   Which agent CLIs are installed and signed in on this computer, the same checks as the Node
   bridge. Only short status commands are run and only the sign-in method is read. Tokens are
-  never read, stored or sent; for Gemini the credentials file is only checked for existence.
+  never read, stored or sent.
 
   Results are cached for 15 seconds in one process, so a phone refreshing often doesn't start
   a crowd of CLIs.
@@ -44,13 +44,8 @@ defmodule TinyAxe.Providers do
     |> Task.await_many(3 * @timeout)
   end
 
-  def claude_executable do
-    local = Path.join(System.user_home!(), ".local/bin/claude")
-    if File.exists?(local), do: local, else: System.find_executable("claude")
-  end
-
   defp claude do
-    case run(claude_executable(), ["auth", "status"]) do
+    case run(TinyAxe.Agents.Claude.executable(), ["auth", "status"]) do
       :missing ->
         status("claude", false, false, "Not installed")
 
@@ -69,7 +64,7 @@ defmodule TinyAxe.Providers do
   end
 
   defp codex do
-    case run(System.find_executable("codex"), ["login", "status"]) do
+    case run(TinyAxe.Agents.Runner.find("codex"), ["login", "status"]) do
       :missing -> status("codex", false, false, "Not installed")
       {ok, out} ->
         cond do
@@ -80,31 +75,24 @@ defmodule TinyAxe.Providers do
     end
   end
 
+  # Google's agent is the Antigravity CLI, which replaced Gemini CLI for Google One plans. The
+  # phone still calls it "gemini". Only the exit code and the sign-in method are read from its
+  # status, never the account it names.
   defp gemini do
-    case run(System.find_executable("gemini"), ["--version"]) do
+    case run(TinyAxe.Agents.Runner.find("agy"), ["login", "--status"]) do
       :missing ->
-        status("gemini", false, false, "Not installed")
+        if TinyAxe.Agents.Runner.find("gemini"),
+          do: status("gemini", false, false, "Install Antigravity CLI (agy), which replaced Gemini CLI"),
+          else: status("gemini", false, false, "Not installed")
 
-      _ ->
-        dir = Path.join(System.user_home!(), ".gemini")
+      {false, _} ->
+        status("gemini", true, false, "Not signed in")
 
-        type =
-          with {:ok, raw} <- File.read(Path.join(dir, "settings.json")),
-               {:ok, %{} = settings} <- JSON.decode(raw) do
-            get_in(settings, ["security", "auth", "selectedType"]) || settings["selectedAuthType"] || ""
-          else
-            _ -> ""
-          end
-
+      {true, out} ->
         cond do
-          type == "oauth-personal" and File.exists?(Path.join(dir, "oauth_creds.json")) ->
-            status("gemini", true, true, "Signed in with Google")
-
-          type == "gemini-api-key" and System.get_env("GEMINI_API_KEY") not in [nil, ""] ->
-            status("gemini", true, true, "Using an API key")
-
-          true ->
-            status("gemini", true, false, "Not signed in")
+          out =~ ~r/google oauth/i -> status("gemini", true, true, "Signed in with Google")
+          out =~ ~r/api key/i -> status("gemini", true, true, "Using an API key")
+          true -> status("gemini", true, true, "Signed in")
         end
     end
   end
