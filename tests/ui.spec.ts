@@ -1,18 +1,72 @@
 import { test, expect, type Page } from '@playwright/test';
+import { spawn, type ChildProcess } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { once } from 'node:events';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createBridge } from '../bridge/server.ts';
 import type { Respond } from '../bridge/claude.ts';
 import type { CheckProviders } from '../bridge/providers.ts';
 
 // A real bridge with fake agents. The page reaches it through a proxy, because the bridge
-// refuses any request that carries a browser Origin.
+// refuses any request that carries a browser Origin. TINY_AXE_BRIDGE=elixir runs the same
+// tests against the Elixir bridge in bridge_ex/ instead of the Node one.
+const elixir = process.env.TINY_AXE_BRIDGE === 'elixir';
 let pairing = '';
 let hold: Promise<void> | null = null;
+const homes: string[] = [];
+const bridges: ChildProcess[] = [];
+
+// Keeps every agent working until the returned function is called.
+function holdAgents() {
+  if (elixir) {
+    for (const home of homes) writeFileSync(join(home, 'hold'), '');
+    return () => { for (const home of homes) rmSync(join(home, 'hold'), { force: true }); };
+  }
+  let release!: () => void;
+  hold = new Promise(resolve => { release = resolve; });
+  return () => release();
+}
+
+async function startElixirBridge(name: string) {
+  const home = mkdtempSync(join(tmpdir(), 'tiny-axe-ui-'));
+  homes.push(home);
+  const child = spawn('mix', ['tiny_axe.bridge'], {
+    cwd: join(process.cwd(), 'bridge_ex'),
+    env: { ...process.env, TINY_AXE_HOME: home, TINY_AXE_HOST: '127.0.0.1', TINY_AXE_PORT: '0',
+      TINY_AXE_NAME: name, TINY_AXE_FAKE: '1', MIX_ENV: 'dev' },
+    stdio: ['ignore', 'pipe', 'inherit'],
+  });
+  bridges.push(child);
+  // Keep reading its output after the code appears, so its log never hits a closed pipe.
+  return new Promise<string>((resolve, reject) => {
+    let out = '';
+    child.stdout!.on('data', chunk => {
+      out += chunk;
+      const code = out.match(/^tinyaxe:1:\S+$/m)?.[0];
+      if (code) resolve(code);
+    });
+    child.once('exit', () => reject(new Error('The Elixir bridge stopped before printing a pairing code:\n' + out)));
+  });
+}
+
+function proxy(page: Page, port: string) {
+  return page.route(`http://127.0.0.1:${port}/**`, async route => {
+    const res = await fetch(route.request().url(), { method: 'POST', body: route.request().postData() ?? '' });
+    await route.fulfill({ status: res.status, body: await res.text(), headers: { 'access-control-allow-origin': '*' } });
+  });
+}
+
 async function startBridge(page: Page, name: string) {
+  if (elixir) {
+    const code = await startElixirBridge(name);
+    await proxy(page, code.split(':')[3]!);
+    return code;
+  }
   const key = randomBytes(32).toString('hex');
   const reply: Respond = async (text, _session, signal) => {
     const stopped = new Promise((_, reject) => signal.addEventListener('abort', () => reject(new Error('stopped'))));
@@ -29,10 +83,7 @@ async function startBridge(page: Page, name: string) {
   await once(server, 'listening');
   servers.push(server);
   const { port } = server.address() as AddressInfo;
-  await page.route(`http://127.0.0.1:${port}/**`, async route => {
-    const res = await fetch(route.request().url(), { method: 'POST', body: route.request().postData() ?? '' });
-    await route.fulfill({ status: res.status, body: await res.text(), headers: { 'access-control-allow-origin': '*' } });
-  });
+  await proxy(page, String(port));
   return `tinyaxe:1:127.0.0.1:${port}:${key}`;
 }
 test.beforeEach(async ({ page }) => {
@@ -40,7 +91,11 @@ test.beforeEach(async ({ page }) => {
   pairing = await startBridge(page, 'Test Mac');
 });
 const servers: Server[] = [];
-test.afterEach(() => { for (const server of servers.splice(0)) { server.closeAllConnections(); server.close(); } });
+test.afterEach(() => {
+  for (const server of servers.splice(0)) { server.closeAllConnections(); server.close(); }
+  for (const child of bridges.splice(0)) child.kill();
+  for (const home of homes.splice(0)) rmSync(home, { recursive: true, force: true });
+});
 
 async function pair(page: Page, code = pairing) {
   await page.evaluate(value => navigator.clipboard.writeText(value), code);
@@ -117,8 +172,7 @@ test.describe('sessions', () => {
   });
 
   test('an agent keeps working after you leave, then shows as done until viewed', async ({ page }) => {
-    let release!: () => void;
-    hold = new Promise(resolve => { release = resolve; });
+    const release = holdAgents();
     await say(page, 'Long job');
     await expect(page.getByText('claude is working…')).toBeVisible();
     await expect(page.getByLabel('Stop agent')).toBeVisible();
@@ -134,7 +188,7 @@ test.describe('sessions', () => {
   });
 
   test('stop ends a running agent', async ({ page }) => {
-    hold = new Promise(() => undefined);
+    holdAgents();
     await say(page, 'Never ends');
     await page.getByLabel('Stop agent').tap();
     await expect(page.getByLabel('Stop agent')).toHaveCount(0);

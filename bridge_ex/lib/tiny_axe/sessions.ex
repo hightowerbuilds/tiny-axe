@@ -1,0 +1,127 @@
+defmodule TinyAxe.Sessions do
+  @moduledoc """
+  Starts session processes and decides whether a new message may run. New messages go through
+  this one process, so the three-agent limit and the 50-session cap can't race. Reading,
+  viewing and stopping go straight to the session.
+  """
+  use GenServer
+  alias TinyAxe.{Session, Store}
+
+  @max_sessions 50
+  @max_jobs 3
+  @expired "This session expired. Start a new one."
+
+  def max_jobs, do: @max_jobs
+  def expired, do: @expired
+
+  def start_link(ctx), do: GenServer.start_link(__MODULE__, ctx, name: ctx.manager)
+
+  @doc "Starts a message. Returns `{:started, thread}` or `{:error, message}`."
+  def chat(ctx, body, waiter), do: GenServer.call(ctx.manager, {:chat, body, waiter}, 15_000)
+
+  @doc "The session process for a phone's thread handle, started from disk if needed."
+  def find(ctx, id) when is_binary(id) do
+    case Registry.lookup(ctx.registry, id) do
+      [{pid, _}] ->
+        pid
+
+      [] ->
+        case DynamicSupervisor.start_child(ctx.sessions_sup, {Session, {ctx, id}}) do
+          {:ok, pid} -> pid
+          {:error, {:already_started, pid}} -> pid
+          _ -> nil
+        end
+    end
+  end
+
+  def find(_ctx, _id), do: nil
+
+  @doc "Summaries, newest activity first."
+  def list(ctx) do
+    ctx.registry
+    |> Registry.select([{{:"$1", :_, :"$2"}, [], [{{:"$1", :"$2"}}]}])
+    |> Enum.filter(fn {_, v} -> is_map(v) end)
+    |> Enum.sort_by(fn {_, v} -> v.order end, :desc)
+    |> Enum.map(fn {id, v} -> Map.merge(Map.drop(v, [:order]), %{id: id}) end)
+  end
+
+  @impl true
+  def init(ctx) do
+    for id <- Store.ids(ctx.store), do: find(ctx, id)
+    {:ok, ctx}
+  end
+
+  @impl true
+  def handle_call({:chat, body, waiter}, _from, ctx), do: {:reply, start(ctx, body, waiter), ctx}
+
+  defp start(ctx, body, waiter) do
+    text = body["text"]
+    thread = body["thread"]
+    existing = if thread != nil, do: find(ctx, thread)
+    info = existing && Session.info(existing)
+    provider = (info && info.provider) || body["provider"] || "claude"
+    working = Enum.count(list(ctx), &(&1.state == "working"))
+
+    cond do
+      not is_binary(text) or String.trim(text) == "" or utf16_length(text) > TinyAxe.Protocol.max_prompt() ->
+        {:error, "Check the length of your draft."}
+
+      thread != nil and existing == nil ->
+        {:error, @expired}
+
+      provider not in TinyAxe.Providers.ids() or not Map.has_key?(ctx.agents, provider) ->
+        {:error, "Chat with this agent isn’t available on this computer yet."}
+
+      info && info.state == "working" ->
+        {:error, "This session is still working."}
+
+      working >= @max_jobs ->
+        {:error, "This computer is already running #{@max_jobs} agents. Try again when one finishes."}
+
+      true ->
+        text = String.trim(text)
+        pid = existing || create(ctx, provider, text)
+
+        case Session.start_job(pid, text, waiter) do
+          :ok -> {:started, Map.get(info || %{}, :id) || Session.info(pid).id}
+          error -> error
+        end
+    end
+  end
+
+  defp create(ctx, provider, text) do
+    id = uuid()
+    title = text |> String.split(~r/\s+/u, trim: true) |> Enum.join(" ") |> String.slice(0, 80)
+
+    Store.put(ctx.store, %{id: id, provider: provider, cli: nil, title: title, updated: now(),
+      state: "idle", pending: nil, error: nil})
+
+    pid = find(ctx, id)
+    evict(ctx)
+    pid
+  end
+
+  # Over the cap, the session idle the longest goes first. Working sessions are never dropped.
+  defp evict(ctx) do
+    all = list(ctx)
+
+    if length(all) > @max_sessions do
+      case all |> Enum.reverse() |> Enum.find(&(&1.state != "working")) do
+        %{id: id} -> if pid = find(ctx, id), do: Session.delete(pid)
+        nil -> :ok
+      end
+    end
+  end
+
+  defp utf16_length(text), do: byte_size(:unicode.characters_to_binary(text, :utf8, :utf16)) |> div(2)
+
+  defp uuid do
+    <<a::48, _::4, b::12, _::2, c::62>> = :crypto.strong_rand_bytes(16)
+    <<a::48, 4::4, b::12, 2::2, c::62>> |> Base.encode16(case: :lower) |> format_uuid()
+  end
+
+  defp format_uuid(<<a::binary-8, b::binary-4, c::binary-4, d::binary-4, e::binary-12>>),
+    do: Enum.join([a, b, c, d, e], "-")
+
+  defp now, do: System.system_time(:millisecond)
+end

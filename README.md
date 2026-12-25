@@ -52,8 +52,8 @@ the app only. It does not forward the Claude bridge.
 
 | Action | How to use it |
 | --- | --- |
-| Message | Tap the box at the bottom to open the keyboard and type. To talk instead, tap the mic on the iPhone keyboard; Apple dictation fills in the text, and you can fix it before sending. |
-| Send | Tap the orange ↑. An empty message can't be sent, and the next one waits until the agent finishes. |
+| Message | Tap the box at the bottom. It opens over the conversation so you can see what you type; **done** hides the keyboard. To talk instead, tap the mic on the iPhone keyboard; Apple dictation fills in the text, and you can fix it before sending. |
+| Send | Tap **send**. An empty message can't be sent, and the next one waits until the agent finishes. Replies show as formatted Markdown. |
 | Scroll | Swipe through the conversation. |
 | Sessions | Tap **+ new**, choose an agent, then type or dictate. Tap **‹ sessions** to return while the agent works. The list groups sessions by state and checks back while any agent is working. Opening a done session marks it idle. Pull down to refresh. |
 | Stop | Tap **■ stop** in a working session to end that agent's run. Up to three agents work at once. |
@@ -69,7 +69,8 @@ Tiny Axe relays every session through a computer you own, running macOS or
 Linux. The agents run there with that computer's own sign-ins, so your
 Claude, Codex and Gemini subscriptions stay with their official apps.
 
-On each computer, install Node 22.18+ and
+On each computer, install Node 22.18+,
+[Elixir](https://elixir-lang.org/install.html) 1.19+ and
 [Claude Code](https://code.claude.com/docs/en/setup), clone Tiny Axe, then:
 
 ```sh
@@ -77,6 +78,12 @@ npm ci
 claude auth status
 npm run bridge
 ```
+
+The bridge is written in Elixir (`bridge_ex/`), so a crash in one session
+restarts just that session. The first run downloads its libraries and
+compiles it. The older Node bridge still runs with `npm run bridge:node`
+while the Elixir one settles in; both use the same key, so phones stay signed
+in either way.
 
 The first run prints a QR code and a line starting with `tinyaxe:1:`. On the
 phone, tap **scan code** (or copy the line and tap **paste code**). That signs
@@ -109,19 +116,21 @@ timestamps and nonces against replays. The phone stores codes in the iPhone
 Keychain. Addresses, timing and message lengths remain visible on the network.
 
 Sending passes the reviewed text to the computer. The bridge runs Claude Code
-with tools and customizations disabled, in a temporary directory, as a
+with tools and customizations disabled, in `~/.tiny-axe/scratch`, as a
 background job: the phone gets an answer right away and checks on the job
 every two seconds while you watch. It accepts follow-ups only for
-conversations it created. Sessions live in the bridge's memory until it
-stops, and Claude Code can store its own history. When a run fails, the
-session moves to **needs you** and the prompt returns to the draft.
+conversations it created. Sessions are saved in `~/.tiny-axe/bridge.db`
+(readable only by your user), so they come back after the bridge or the
+computer restarts, and Claude Code keeps its own history. A session that was
+working when the bridge stopped says so and asks you to send again. When a
+run fails, the session moves to **needs you** and the prompt returns to the
+draft.
 
 ## Install the standalone iPhone app
 
-The native build includes the custom icon and [speech recognition](https://github.com/jamsch/expo-speech-recognition).
-Apple speech recognition may process audio remotely depending on iPhone
-configuration. Tiny Axe does not send recordings to your computer. Only reviewed
-text goes to Claude when you send.
+The native build includes the custom icon. Tiny Axe records no audio itself:
+dictation is the iPhone keyboard's, and only the text you send goes to your
+computer.
 
 For local development with a connected device, Xcode, CocoaPods and signing
 configured, run `npm run ios`. The bundle identifier is
@@ -158,12 +167,17 @@ reach a build with different native code.
 ```sh
 npm run typecheck
 npm test
+npm run test:bridge
 npm run test:ui
+TINY_AXE_BRIDGE=elixir npm run test:ui
 npm run bundle:ios
 ```
 
-The Node tests use local loopback and mock replies. The touchscreen tests
-start a real bridge with fake agents, pair the page with it and use Chrome
+The Node tests use local loopback and mock replies. `npm run test:bridge` runs
+the Elixir bridge's tests, including TweetNaCl compatibility, restarts and
+crashed sessions. The touchscreen tests
+start a real bridge with fake agents (the Elixir one with
+`TINY_AXE_BRIDGE=elixir`), pair the page with it and use Chrome
 locally and Playwright Chromium in CI. Pairing, keyboard dictation and haptics
 require an iPhone for end-to-end testing. The iOS export checks the JavaScript and assets.
 It does not create a signed IPA.
