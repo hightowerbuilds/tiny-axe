@@ -369,6 +369,7 @@ test('dog-ear pieces of a reply, build an outline from them, and jump back to th
   await page.getByRole('button', { name: '2 dog ears from this chat' }).tap();
   await expect(page.getByLabel(/^Open in chat: Water the tomatoes daily\., from garden/)).toBeVisible();
   await expect(page.getByLabel(/^Move up/)).toHaveCount(0);
+  await expect(page.getByText(/^[A-Z][a-z]{2} \d{1,2}, \d{1,2}:\d\d (am|pm) ›$/)).toHaveCount(2);
   await page.getByLabel('Show all dog ears').tap();
   await expect(page.getByText('Water the tomatoes daily.', { exact: true })).toBeVisible();
   await page.getByLabel('Move up: Water the tomatoes daily.').tap();

@@ -24,4 +24,6 @@ test('session times read naturally in the phone’s own time zone', () => {
   assert.equal(stamp(new Date(2026, 11, 3, 13, 5).getTime(), now), 'Dec 3, 1:05 pm');
   assert.equal(stamp(new Date(2025, 6, 9, 8, 0).getTime(), now), 'Jul 9 2025, 8:00 am');
   assert.equal(stamp(new Date(2027, 0, 1, 8, 0).getTime(), new Date(2027, 0, 2, 9, 0).getTime()), 'yesterday 8:00 am');
+  assert.equal(stamp(new Date(2026, 11, 25, 9, 4).getTime(), now, true), 'Dec 25, 9:04 am');
+  assert.equal(stamp(new Date(2026, 11, 24, 21, 40).getTime(), now, true), 'Dec 24, 9:40 pm');
 });

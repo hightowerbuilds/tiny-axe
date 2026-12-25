@@ -95,7 +95,7 @@ export default function DogEars({ ask, host, feedback, onOpen, only, onAll }: Pr
               style={({ pressed }) => [s.from, pressed && { opacity: 0.6 }]}>
               {item.provider && <Text style={[s.dot, { color: providerColor[item.provider] }]}>●</Text>}
               <Text numberOfLines={1} style={s.chat}>{item.title}</Text>
-              <Text style={s.meta}>{stamp(item.created)}{item.thread ? ' ›' : ''}</Text>
+              <Text style={s.meta}>{stamp(item.created, Date.now(), true)}{item.thread ? ' ›' : ''}</Text>
             </Pressable>
             <Markdown text={item.text} feedback={feedback} flush />
             <View style={s.foot}>
