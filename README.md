@@ -80,7 +80,8 @@ npm run bridge
 ```
 
 The bridge is written in Elixir (`bridge_ex/`), so a crash in one session
-restarts just that session. The first run downloads its libraries and
+restarts just that session. [docs/bridge.md](docs/bridge.md) explains how it is
+built and what comes next. The first run downloads its libraries and
 compiles it. The older Node bridge still runs with `npm run bridge:node`
 while the Elixir one settles in; both use the same key, so phones stay signed
 in either way.

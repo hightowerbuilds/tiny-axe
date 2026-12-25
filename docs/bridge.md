@@ -1,0 +1,216 @@
+# The Tiny Axe bridge
+
+The bridge is the program on each of your computers that the phone talks to. It runs the
+official agent CLIs there, signed in to your own plans, and keeps your sessions. This document
+covers how it is built today and the plan for what comes next: more agents, agent access with
+approvals, reaching a computer away from home, and Anchors.
+
+Written December 25, 2026, after the Elixir bridge (commit `4cc3dc8`) and streaming replies
+(`0d03d1e`) shipped.
+
+## Principles
+
+1. **Your plans stay with their official apps.** The bridge starts the unmodified `claude`,
+   `codex` and `agy` programs and talks to them only through their documented command-line
+   interfaces. It never reads, stores or forwards their sign-in tokens.
+2. **One person per bridge.** A bridge serves the phones of the person whose computer it is.
+   Nothing about it pools or shares a plan between people.
+3. **Simple security.** The pairing code is the password. Every request is sealed with it, is
+   only good for 90 seconds, and works once. No accounts and no servers of ours in the middle.
+4. **A crash costs one session at most.** Every session is its own supervised process and
+   every change is on disk before the phone hears about it.
+
+## What runs on the computer
+
+```
+TinyAxe.Bridge  (Supervisor, :rest_for_one)
+├── Store             one SQLite connection: ~/.tiny-axe/bridge.db
+├── Registry          thread id → session process, plus each session's list summary
+├── Task.Supervisor   agent runs, one task per working session
+├── DynamicSupervisor session processes (TinyAxe.Session, :transient)
+├── Replay            nonces seen in the last 90 seconds
+├── Providers         which agent CLIs are installed and signed in (15 s cache)
+├── Sessions          admission: 3 running agents, 50 sessions, creates and evicts
+└── Bandit (:http)    POST /v1/chat → TinyAxe.Router
+```
+
+- **Order matters.** Children start top to bottom, and `:rest_for_one` restarts everything
+  below a child that dies. If the store goes down, the sessions and the listener restart after
+  it, so nothing writes to a missing database. If one session dies, the DynamicSupervisor
+  restarts only that session, from disk.
+- **A session process** owns its state and its running agent. It writes every change through
+  the store before replying, publishes its summary in the Registry (so listing sessions never
+  waits on a busy one), and traps exits so a stop or a crash also ends the agent's OS process.
+- **An agent run** is a task under `Task.Supervisor`. The CLI runs under an Erlang Port,
+  started through `/bin/sh` so the prompt arrives on stdin from a private temporary file
+  (`0600`) and never on the command line. stderr is discarded so CLI internals never reach the
+  phone. The task watches its session; if the session goes away, the CLI is killed.
+- **The working folder** is `~/.tiny-axe/scratch` today, fixed so a CLI's own session can be
+  resumed after a restart. Agent access (below) replaces it with folders you choose.
+- **Restarts.** At boot the bridge starts a process for every saved session. A session that was
+  working when the bridge stopped comes back as **needs you** with "The bridge stopped while
+  this agent was working. Send your message again."
+
+### Storage
+
+`~/.tiny-axe/bridge.db`, readable only by you, in WAL mode.
+
+| Table | Holds |
+| --- | --- |
+| `sessions` | id (the phone's handle), provider, the CLI's own session id, title, updated, state, pending prompt, error |
+| `turns` | session, n, prompt, answer (the last 200 per session) |
+
+Partial replies are kept in memory only; the saved turn is the finished answer. Planned
+additions: `events` (protocol v2, below), `folders` (agent access) and `audit` (approved tool
+calls, for the security pass).
+
+## Agent adapters
+
+Each agent is a module implementing `TinyAxe.Agent`:
+
+```elixir
+@callback run(prompt, cli_session_id | nil, session_pid) ::
+            {:ok, text, cli_session_id} | {:error, reason}
+```
+
+While it runs it may send the session `{:agent_os_pid, self(), pid}` (so stop can end it) and
+`{:agent_partial, self(), text}` (streaming). With agent access it will also send tool calls
+and wait for approvals (below). Adding an agent is one module and one line in the bridge's
+`agents` map. The phone already lets you pick an agent per session and shows which are
+installed and signed in.
+
+| Agent | Program | Run | Stream | Resume | Sign-in check |
+| --- | --- | --- | --- | --- | --- |
+| Claude (built) | `claude` | `-p --safe-mode --tools "" --strict-mcp-config --disable-slash-commands` | `--output-format stream-json --verbose --include-partial-messages` | `--resume <id>` | `claude auth status` |
+| Codex (next) | `codex` | `exec` with the prompt on stdin (`-`), `--cd <folder>`, `--sandbox read-only` for chat | `--json` (JSONL events) | `exec resume <id>` | `codex login status` |
+| Google (next) | `agy` (Antigravity CLI) | `-p --disable-slash-commands`, the prompt sent on stdin with `--input-format stream-json` | `--output-format stream-json` | `--conversation <id>` | `agy login --status` |
+
+**Google means `agy`, not `gemini`.** Google replaced Gemini CLI with Antigravity CLI for
+free and Google One plans on June 18, 2026. `agy` 1.6.4 is installed on this Mac. The bridge's
+sign-in check still runs `gemini --version` and reads `~/.gemini/settings.json`; it moves to
+`agy login --status`, which only reports an exit code. The phone keeps the id `gemini` so
+older apps still match; its label becomes Gemini (Antigravity).
+
+Each adapter's exact flags and event shapes are checked against the installed CLI when it is
+built, the way the Claude stream was: capture one real run, then test the parser against a
+script that replays it.
+
+## Do the terms allow this? (checked December 25, 2026)
+
+| | What the provider says | What the bridge does |
+| --- | --- | --- |
+| **Anthropic** | Subscription sign-in is for Claude Code and Anthropic's apps. Third parties may not offer Claude.ai login or route requests through subscription credentials. A person signing in to the unmodified Claude Code binary with their own plan is allowed. [Legal and compliance](https://code.claude.com/docs/en/legal-and-compliance), [Agent SDK overview](https://code.claude.com/docs/en/agent-sdk/overview) | Runs the unmodified `claude` you signed in to. Never touches its tokens. |
+| **OpenAI** | `codex exec` reuses the CLI's saved sign-in, and OpenAI documents running Codex "as your Codex account" from trusted private automation, while recommending API keys as the default for automation. `~/.codex/auth.json` is to be treated like a password and not shared. The ChatGPT Terms of Use forbid sharing account credentials and "automatically or programmatically" extracting output. [Authentication](https://learn.chatgpt.com/docs/auth), [Non-interactive mode](https://learn.chatgpt.com/docs/non-interactive-mode), [CI/CD auth](https://learn.chatgpt.com/docs/auth/ci-cd-auth), [Terms of Use](https://openai.com/policies/terms-of-use/) | Runs the official `codex exec` on your own computer, for you only, and never reads `auth.json`. Nothing found explicitly blesses or forbids a phone front end for it; see the open question below. Offer an API key (`CODEX_API_KEY`) as the alternative. |
+| **Google** | The Antigravity terms (Section 6) allow "using the Antigravity CLI in headless mode", "wrapping it with a third-party user interface (e.g., via agent client protocol)" and calling it from another harness. They forbid using its OAuth tokens directly in third-party software, "modifying or bypassing the Antigravity runtime", using it "as a raw model proxy for an external agent loop", and "sharing, pooling, or reselling individual entitlements across multiple users". Violations can suspend your Antigravity access. Gemini CLI's terms say third-party software reaching its services with Gemini CLI OAuth violates its terms. [Antigravity terms](https://antigravity.google/terms), [Headless mode](https://antigravity.google/docs/cli/headless), [ACP](https://antigravity.google/docs/ide/extensions/acp), [Gemini CLI terms](https://geminicli.com/docs/resources/tos-privacy), [InfoWorld, Dec 2 2026](https://infoworld.com/article/4255695/google-limits-antigravity-bans-to-the-coding-tool-spells-out-banned-agent-setups.html) | Runs the unmodified `agy` headless (and later over ACP), as an interface, not as a model proxy for another agent. Never reads `~/.gemini` credentials. Offers a Gemini API key as the alternative. |
+
+Two cautions. Some forum replies from October and November 2026 called any third-party app
+that launches `agy` on a consumer plan unsupported; they predate the revised Section 6 and the
+posters' staff status couldn't be confirmed, but they show Google enforces automatically.
+And none of the three providers mentions a phone or a remote front end specifically.
+
+**Decision:** build Codex and Google on the same pattern as Claude: the official, unmodified
+CLI, on your computer, for you. Each adapter also accepts an API key instead of a plan
+sign-in, for anyone who wants no doubt. Before Tiny Axe is offered to other people, ask OpenAI
+and Google directly (a Secretary task).
+
+## Phone protocol
+
+### Today (version 1)
+
+One route, `POST /v1/chat`. The body is `hex(nonce) ‖ hex(secretbox(json))` under the
+computer's key, with `{type: "request", time, body}` inside. The reply is sealed the same way
+and names the request's nonce. Requests: `ping`, `chat`, `sessions`, `session`, `stop`,
+`providers`. The phone checks a working session every second; `session` carries `partial`
+while the agent writes. `ready.features` lists what the bridge supports
+(`sessions`, `providers`, `background`).
+
+### Version 2: events and approvals
+
+Agent access needs more than text: the agent proposes a tool call, the phone approves or
+denies it, the agent continues. Version 2 adds that without a second route or a socket, so
+every message keeps the same sealing, 90-second window and replay check, and a future relay
+only ever has to pass sealed POSTs back and forth.
+
+- **Events.** Each session keeps an append-only, numbered event log (in the `events` table):
+  `text` (a piece of the reply), `tool` (a proposed call: id, tool, a short summary, the full
+  input), `tool_result` (allowed or denied, and a short outcome), `state`, `error`.
+- **`events {thread, after}`** returns every event after that number, waiting up to 20 seconds
+  for one to arrive (a long poll). Replies arrive as they happen instead of once a second, and
+  the phone only downloads what is new, not the whole history each time.
+- **`approve {thread, call, allow}`** answers a waiting tool call. The agent's process is
+  blocked until it arrives; if nobody answers in 10 minutes the call is denied.
+- **Version check.** A bridge that speaks version 2 adds `events` and `approvals` to
+  `ready.features`. A phone that doesn't see them stays on version 1, and an older phone never
+  asks for them, so either side can update first.
+
+Each long poll is a fresh request with a new nonce and a new timestamp, so the replay check is
+unchanged.
+
+### How each agent asks for approval
+
+| Agent | Mechanism (to verify when built) |
+| --- | --- |
+| Claude | `--permission-prompts host` with `--permission-prompt-tool` pointing at a tiny MCP server the bridge provides. Claude asks it before each tool call; the bridge turns that into a `tool` event and answers with the phone's choice. |
+| Google (`agy`) | `agy acp`: ACP is JSON-RPC over stdio, and its permission requests map straight to `tool` events. This is also the interface Section 6 names. |
+| Codex | `codex exec` can't ask anyone, so chat runs read-only. For approvals, use the `codex app-server` (experimental), or else limit Codex to a sandboxed folder with approvals turned off. |
+
+## Agent access
+
+You choose which project folders the phone may use on each computer, from the computer's own
+terminal (`npm run bridge -- --allow ~/code/tiny-axe`), never from the phone. A session is
+started in one of those folders with the agent's tools on. Edits and commands wait for your
+approval on the phone (Face ID). You can turn approval off per folder. Each approved call is
+written to the audit table.
+
+## Several computers (built)
+
+Each computer has its own key and its own sessions. The phone stores one pairing per computer
+in the Keychain and switches between them; nothing is shared between bridges.
+
+## Away from home
+
+1. **Now:** a private VPN such as Tailscale. Set `TINY_AXE_HOST` to the computer's `100.x`
+   address and sign in with that code. No code changes; test it on cell data.
+2. **Later, if needed:** a small relay that both sides connect *out* to. The bridge long-polls
+   its mailbox and the phone posts sealed requests to it, so neither needs an open port. A
+   mailbox is named by a hash of the computer's key, so the relay never holds a key and only
+   ever sees ciphertext, sizes and timing. It needs hosting, rate limits per mailbox, and a
+   test that a relay operator can't read or replay anything. Version 2's sealed-POST-only
+   design is what makes this a dumb pipe.
+
+## Anchors: moving a session to another computer
+
+Example: you start a session on the Mac and want to carry on from the Linux machine.
+
+**What an anchor holds**
+
+- The conversation: title, turns and provider.
+- The project: the folder's git remote URL and branch, and the commit it is on.
+- Your uncommitted work: a `git diff --binary` of tracked changes plus untracked files, up to a
+  size limit.
+- Not the agent CLI's own session. Those live inside each CLI on each computer and can't
+  move. The new computer starts a fresh CLI session and sends the conversation so far as the
+  first prompt's context.
+
+**How it travels: the phone carries it.** The phone is already signed in to both computers,
+so it asks the first for `export {thread}`, receives the anchor sealed under that computer's
+key, and sends it to the second as `import {anchor}` sealed under the second's key. No new
+trust between the computers, and no direct link between them. Above the size limit, the first
+computer commits the work to a branch and pushes it (with your approval) and the anchor
+carries only the branch name.
+
+**On the phone:** a **move to <computer>** action on a session. The second computer checks out
+the branch in the matching allowed folder, applies the changes and opens the session. The
+first marks its copy **moved to Linux** and makes it read-only, and the status line shows
+where each session is anchored.
+
+Direct bridge-to-bridge handoff (the two computers pairing with each other) is possible later.
+It isn't needed while both are on the same phone.
+
+## Not yet decided
+
+- Ask OpenAI and Google whether a personal phone front end for their CLIs on a consumer plan
+  is fine (Secretary task).
+- Windows: the `/bin/sh` launcher becomes a small helper or `cmd /c` with stdin from the file.
+- How long a waiting approval should hold an agent before denying it (proposed: 10 minutes).
+- Whether Anchors should also carry ignored files such as `.env`. Proposed: never.
