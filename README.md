@@ -3,12 +3,14 @@
 <img src="assets/icon.png" width="104" alt="Tiny Axe with an orange blade and green handle on brushed silver" />
 
 Tiny Axe is an Expo SDK 58 and React Native iPhone app for running coding
-agents from your phone. The Sessions tab lists your sessions on a paired
-builder and starts new ones with Claude, Codex or Gemini. Dictate a draft,
+agents from your phone. It works like a small terminal multiplexer: a dark
+#242424 screen set in JetBrains Mono, a status line for the paired builder,
+and an inbox of sessions grouped by what they need. **needs you** (an agent
+failed), **done** (finished, not yet read), **working** and **idle**. Agents
+keep working on the builder after you leave a session. Dictate a draft,
 review it, then send it. The Settings tab pairs a builder and shows which
-agents are signed in there. The app starts in Demo with simulated replies
-until you pair a builder. An unpaired app can run without Claude, Rex or a
-bridge.
+agents are signed in there. Until you pair a builder, the app shows how to
+pair one.
 
 ## Develop with hot reload
 
@@ -56,11 +58,12 @@ the app only. It does not forward the Claude bridge.
 | Send | Tap Send after reviewing the draft. An empty message cannot be sent. |
 | Joystick | Drag the orange knob left to select Undo or right to select Send. Release and tap the center to confirm. Return to center before releasing to cancel. |
 | Scroll | Flick the knob vertically or swipe through the conversation. |
-| Sessions | Tap **New session**, choose an agent, then talk. Tap the back arrow to return. Your sessions stay listed, newest first. Pull down to refresh. |
+| Sessions | Tap **+ new**, choose an agent, then talk. Tap **‹ sessions** to return while the agent works. The list groups sessions by state and checks back while any agent is working. Opening a done session marks it idle. Pull down to refresh. |
+| Stop | Tap **■ stop** in a working session to end that agent's run. Up to three agents work at once. |
 | Settings | Pair a builder, check which agents are signed in there, copy the command to sign in to one, and turn haptics on or off. |
 
 Tiny Axe has no keyboard or editable text fields. Pairing reads the clipboard
-only when you tap **Paste code instead**.
+only when you tap **paste code**.
 
 Expo Go uses [Expo Audio](https://docs.expo.dev/versions/v58.0.0/sdk/audio/) to
 record up to 30 seconds per take. A local [Whisper](https://github.com/openai/whisper)
@@ -90,12 +93,12 @@ npm run bridge
 
 1. Put the iPhone and the Mac on the same private Wi-Fi. Allow local network
    access for the app when iOS asks.
-2. Tap **Demo → Scan pairing code** and scan the bridge QR. To do everything
-   on one phone, copy the entire line starting with `tinyaxe:1:` from Rex and
-   choose **Paste code instead**. Keep this code private.
-3. The header changes to **Mac** after a successful connection. Tap it to test
-   connectivity, pair again or disconnect. Changing connections clears the
-   current conversation and preserves the draft.
+2. On the Sessions tab, tap **scan code** and scan the bridge QR. To do
+   everything on one phone, copy the entire line starting with `tinyaxe:1:`
+   from Rex and tap **paste code**. Keep this code private.
+3. The status line shows the builder's name and **● online** after a
+   successful connection. Test, pair again or disconnect in Settings.
+   Changing builders clears the session list on the phone.
 
 For remote chat you need a private route between the phone app and the Mac.
 A remote terminal session alone does not provide that route. For example, with
@@ -112,11 +115,13 @@ stores the pairing in Keychain through Expo SecureStore. Disconnect to remove
 it from the phone. Request and reply bodies travel in TweetNaCl secret boxes
 over local HTTP. Addresses, timing and message lengths remain visible.
 
-Live mode sends the reviewed text to the Mac. The bridge runs Claude Code
-with tools and customizations disabled, in a temporary directory. It accepts
-follow-ups only for conversations it created. Claude Code can store its own
-history. Tiny Axe keeps chat and draft in memory. Failed sends retain the
-draft. Check the Mac before retrying a timeout.
+Sending passes the reviewed text to the Mac. The bridge runs Claude Code
+with tools and customizations disabled, in a temporary directory, as a
+background job: the phone gets an answer right away and checks on the job
+every two seconds while you watch. It accepts follow-ups only for
+conversations it created. Sessions live in the bridge's memory until it
+stops, and Claude Code can store its own history. When a run fails, the
+session moves to **needs you** and the prompt returns to the draft.
 
 ## Install the standalone iPhone app
 
@@ -164,8 +169,8 @@ npm run test:ui
 npm run bundle:ios
 ```
 
-The Node tests use local loopback and mock replies. The touchscreen tests use
-Chrome locally and Playwright Chromium in CI with a simulated microphone.
+The Node tests use local loopback and mock replies. The touchscreen tests
+start a real bridge with fake agents, pair the page with it and use Chrome locally and Playwright Chromium in CI with a simulated microphone.
 To include a real transcription test, set `TINY_AXE_TEST_WAV` to the absolute
 path of [the whisper.cpp JFK speech sample](https://github.com/ggml-org/whisper.cpp/blob/master/samples/jfk.wav)
 before running `npm run test:ui`. Pairing, microphone access and haptics

@@ -36,7 +36,7 @@ test('paired phone can ping, send Unicode and resume only its own chat', async t
     sessions.push(session);
     return { text: 'Reply to ' + text, session: 'mac-only-id' };
   });
-  assert.deepEqual(await api.request({ kind: 'ping' }), { kind: 'ready', host: 'Test Mac', features: ['sessions', 'providers'] });
+  assert.deepEqual(await api.request({ kind: 'ping' }), { kind: 'ready', host: 'Test Mac', features: ['sessions', 'providers', 'background'] });
   const prompt = { kind: 'chat', text: '--hi\n🌲 & café' } as const;
   const first = await api.request(prompt);
   assert.equal(first.kind, 'answer');
@@ -79,7 +79,7 @@ test('lists sessions newest first and returns each one’s history', async t => 
   assert.deepEqual(listed.sessions.map(s => [s.id, s.title, s.provider, s.turns]),
     [[first.thread, 'Plan the roof schedule', 'claude', 2], [second.thread, 'Second idea', 'claude', 1]]);
   assert.deepEqual(await api.request({ kind: 'session', thread: first.thread }), {
-    kind: 'session', thread: first.thread, provider: 'claude', turns: [
+    kind: 'session', thread: first.thread, provider: 'claude', state: 'idle', turns: [
       { prompt: 'Plan the   roof\nschedule', answer: 'Re: Plan the   roof\nschedule' },
       { prompt: 'And the gutters?', answer: 'Re: And the gutters?' },
     ],
@@ -96,15 +96,66 @@ test('reports agent status and refuses agents without a chat adapter', async t =
   assert.equal(calls, 0);
 });
 
-test('session lists stay available while the agent is working', async t => {
-  let release!: () => void;
-  const api = await bridge(t, () => new Promise(resolve => { release = () => resolve({ text: 'done', session: 's' }); }));
-  const pending = api.request({ kind: 'chat', text: 'slow job' });
-  await new Promise(resolve => setTimeout(resolve, 50));
-  assert.equal((await api.request({ kind: 'chat', text: 'second' })).kind, 'error');
-  assert.deepEqual(await api.request({ kind: 'sessions' }), { kind: 'sessions', host: 'Test Mac', sessions: [] });
-  release();
-  assert.equal((await pending).kind, 'answer');
+const tick = () => new Promise(resolve => setTimeout(resolve, 20));
+
+test('background sessions keep working, show their state and clear "done" once viewed', async t => {
+  const waiting = new Map<string, () => void>();
+  const api = await bridge(t, text => new Promise(resolve => {
+    waiting.set(text, () => resolve({ text: 'Re: ' + text, session: 'cli' }));
+  }));
+  const started = await api.request({ kind: 'chat', text: 'Fix the gutters', background: true });
+  assert.equal(started.kind, 'started');
+  const thread = started.thread;
+  const states = async () => {
+    const reply = await api.request({ kind: 'sessions' });
+    assert.ok(reply.kind === 'sessions');
+    return reply.sessions.map(s => [s.title, s.state]);
+  };
+  assert.deepEqual(await states(), [['Fix the gutters', 'working']]);
+  const working = await api.request({ kind: 'session', thread });
+  assert.ok(working.kind === 'session');
+  assert.deepEqual([working.state, working.pending, working.turns], ['working', 'Fix the gutters', []]);
+  assert.equal((await api.request({ kind: 'chat', text: 'again', thread, background: true })).kind, 'error');
+
+  waiting.get('Fix the gutters')!();
+  await tick();
+  assert.deepEqual(await states(), [['Fix the gutters', 'done']]);
+  const done = await api.request({ kind: 'session', thread });
+  assert.ok(done.kind === 'session');
+  assert.deepEqual([done.state, done.turns], ['done', [{ prompt: 'Fix the gutters', answer: 'Re: Fix the gutters' }]]);
+  assert.deepEqual(await states(), [['Fix the gutters', 'idle']]);
+});
+
+test('runs at most three agents, can stop one and reports a failure once', async t => {
+  const api = await bridge(t, (text, _session, signal) => new Promise((resolve, reject) => {
+    if (text === 'broken') { reject(new Error('private')); return; }
+    signal.addEventListener('abort', () => reject(new Error('aborted')));
+  }));
+  const threads: string[] = [];
+  for (const text of ['one', 'two', 'three']) {
+    const reply = await api.request({ kind: 'chat', text, background: true });
+    assert.ok(reply.kind === 'started');
+    threads.push(reply.thread);
+  }
+  assert.equal((await api.request({ kind: 'chat', text: 'four', background: true })).kind, 'error');
+  assert.equal((await api.request({ kind: 'providers' })).kind, 'providers');
+
+  assert.deepEqual(await api.request({ kind: 'stop', thread: threads[0]! }), { kind: 'stopped', thread: threads[0] });
+  await tick();
+  const stopped = await api.request({ kind: 'session', thread: threads[0]! });
+  assert.ok(stopped.kind === 'session');
+  assert.deepEqual([stopped.state, stopped.error], ['idle', undefined]);
+
+  const broken = await api.request({ kind: 'chat', text: 'broken', background: true });
+  assert.ok(broken.kind === 'started');
+  await tick();
+  const failed = await api.request({ kind: 'session', thread: broken.thread });
+  assert.ok(failed.kind === 'session' && failed.error);
+  assert.equal(failed.state, 'failed');
+  assert.doesNotMatch(failed.error, /private/);
+  const seen = await api.request({ kind: 'session', thread: broken.thread });
+  assert.ok(seen.kind === 'session');
+  assert.deepEqual([seen.state, seen.error], ['idle', undefined]);
 });
 
 test('Claude launch is restricted and failure does not expose stderr', async t => {

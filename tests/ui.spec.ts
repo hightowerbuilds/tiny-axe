@@ -1,4 +1,12 @@
 import { test, expect, type Page } from '@playwright/test';
+import { randomBytes } from 'node:crypto';
+import { once } from 'node:events';
+import type { Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { setTimeout as delay } from 'node:timers/promises';
+import { createBridge } from '../bridge/server.ts';
+import type { Respond } from '../bridge/claude.ts';
+import type { CheckProviders } from '../bridge/providers.ts';
 
 async function drag(page: Page, offsets: number[]) {
   const rect = (await page.getByTestId('joystick').boundingBox())!;
@@ -13,10 +21,45 @@ async function drag(page: Page, offsets: number[]) {
   await cdp.detach();
 }
 
+// A real bridge with fake agents. The page reaches it through a proxy, because the bridge
+// refuses any request that carries a browser Origin.
+let pairing = '';
+let hold: Promise<void> | null = null;
+test.beforeEach(async ({ page }) => {
+  const key = randomBytes(32).toString('hex');
+  const reply: Respond = async (text, _session, signal) => {
+    const stopped = new Promise((_, reject) => signal.addEventListener('abort', () => reject(new Error('stopped'))));
+    await Promise.race([hold ?? delay(250), stopped]);
+    return { text: 'Reply to ' + text, session: 'cli' };
+  };
+  const providers: CheckProviders = async () => [
+    { id: 'claude', installed: true, signedIn: true, chat: true, detail: 'Signed in with your Claude plan' },
+    { id: 'codex', installed: true, signedIn: true, chat: true, detail: 'Signed in with ChatGPT' },
+    { id: 'gemini', installed: false, signedIn: false, chat: false, detail: 'Not installed' },
+  ];
+  const server = createBridge(key, 'Test Mac', { claude: reply, codex: reply }, providers);
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const { port } = server.address() as AddressInfo;
+  pairing = `tinyaxe:1:127.0.0.1:${port}:${key}`;
+  hold = null;
+  await page.route(`http://127.0.0.1:${port}/**`, async route => {
+    const res = await fetch(route.request().url(), { method: 'POST', body: route.request().postData() ?? '' });
+    await route.fulfill({ status: res.status, body: await res.text(), headers: { 'access-control-allow-origin': '*' } });
+  });
+  servers.push(server);
+});
+const servers: Server[] = [];
+test.afterEach(() => { for (const server of servers.splice(0)) { server.closeAllConnections(); server.close(); } });
+
+async function pair(page: Page) {
+  await page.evaluate(code => navigator.clipboard.writeText(code), pairing);
+  await page.getByRole('button', { name: 'Paste pairing code' }).tap();
+}
 
 const sample = process.env.TINY_AXE_TEST_WAV;
 test.use({
-  permissions: ['microphone'],
+  permissions: ['microphone', 'clipboard-read', 'clipboard-write'],
   launchOptions: { args: [
     '--use-fake-device-for-media-stream',
     ...(sample ? ['--use-file-for-fake-audio-capture=' + sample] : []),
@@ -25,18 +68,22 @@ test.use({
 
 async function open(page: Page) {
   await page.goto('/');
-  await expect(page.getByText('No sessions yet')).toBeVisible({ timeout: 60000 });
+  await expect(page.getByText('npm run bridge')).toBeVisible({ timeout: 60000 });
+  await expect(page.getByText(/demo/i)).toHaveCount(0);
   await expect(page.locator('input, textarea, [contenteditable=true]')).toHaveCount(0);
+  await pair(page);
+  await expect(page.getByText('no sessions yet')).toBeVisible();
+  await expect(page.getByText('● online')).toBeVisible();
   await page.getByRole('button', { name: 'New session' }).tap();
   await page.getByRole('button', { name: 'Claude', exact: true }).tap();
-  await expect(page.getByText('What’s on your mind?')).toBeVisible();
+  await expect(page.getByText('what’s on your mind?')).toBeVisible();
 }
 
 async function record(page: Page, duration = 400) {
   await page.getByLabel('Talk', { exact: true }).tap();
   const stop = page.getByLabel('Stop', { exact: true });
   await expect(stop).toBeVisible();
-  await expect(page.getByText(/s left.*Tap Stop/)).toBeVisible();
+  await expect(page.getByText(/s left.*tap stop/)).toBeVisible();
   await expect(page.getByLabel('Send', { exact: true })).toBeDisabled();
   await expect(page.getByRole('textbox')).toHaveCount(0);
   await page.waitForTimeout(duration);
@@ -76,18 +123,19 @@ test.describe('voice controls', () => {
     await undo.tap();
     await expect(draft).toHaveText('Take 1.');
     await send.tap();
-    await expect(page.getByText(/I got your message/)).toBeVisible();
+    await expect(page.getByText('Reply to Take 1.')).toBeVisible();
     await expect(undo).toBeDisabled();
     await record(page);
     await expect(draft).toHaveText('Take 3.');
     await send.tap();
-    await expect(page.getByText(/Message 2 received locally/)).toBeVisible();
+    await expect(page.getByText('Reply to Take 3.')).toBeVisible();
     await page.getByLabel('Back to sessions').tap();
-    const card = page.getByRole('button', { name: /^Take 1\., Claude/ });
-    await expect(card).toContainText('2 messages');
+    await expect(page.getByText('idle · 1')).toBeVisible();
+    const card = page.getByRole('button', { name: /^Take 1\., Claude, idle/ });
+    await expect(card).toContainText('2 msgs');
     await card.tap();
-    await expect(page.getByText(/I got your message/)).toBeVisible();
-    await expect(page.getByText(/Message 2 received locally/)).toBeVisible();
+    await expect(page.getByText('Reply to Take 1.')).toBeVisible();
+    await expect(page.getByText('Reply to Take 3.')).toBeVisible();
   });
 
   test('a flick selects, a return cancels and only a second tap confirms', async ({ page }) => {
@@ -107,7 +155,33 @@ test.describe('voice controls', () => {
     await expect(page.getByText('Confirm send')).toBeVisible();
     await expect(draft).toHaveText('Take 2.');
     await page.getByTestId('joystick').tap();
-    await expect(page.getByText(/I got your message/)).toBeVisible();
+    await expect(page.getByText('Reply to Take 2.')).toBeVisible();
+  });
+
+  test('an agent keeps working after you leave, then shows as done until viewed', async ({ page }) => {
+    let release!: () => void;
+    hold = new Promise(resolve => { release = resolve; });
+    await record(page);
+    await page.getByLabel('Send', { exact: true }).tap();
+    await expect(page.getByText('claude is working…')).toBeVisible();
+    await expect(page.getByLabel('Stop agent')).toBeVisible();
+    await page.getByLabel('Back to sessions').tap();
+    await expect(page.getByText('working · 1')).toBeVisible();
+    release();
+    await expect(page.getByText('done · 1')).toBeVisible({ timeout: 10000 });
+    await page.getByRole('button', { name: /^Take 1\., Claude, done/ }).tap();
+    await expect(page.getByText('Reply to Take 1.')).toBeVisible();
+    await page.getByLabel('Back to sessions').tap();
+    await expect(page.getByText('idle · 1')).toBeVisible();
+  });
+
+  test('stop ends a running agent', async ({ page }) => {
+    hold = new Promise(() => undefined);
+    await record(page);
+    await page.getByLabel('Send', { exact: true }).tap();
+    await page.getByLabel('Stop agent').tap();
+    await expect(page.getByLabel('Stop agent')).toHaveCount(0);
+    await expect(page.getByLabel('Talk', { exact: true })).toBeVisible();
   });
 
   test('a failed transcription keeps earlier speech and the next take can retry', async ({ page }) => {
@@ -141,14 +215,15 @@ test.describe('voice controls', () => {
     await expect(page.getByLabel('Undo', { exact: true })).toBeDisabled();
     await page.getByLabel('Back to sessions').tap();
     await page.getByLabel('Settings', { exact: true }).tap();
-    await expect(page.getByText('Pair a builder', { exact: true })).toBeVisible();
-    await expect(page.getByText('Pair a builder to see its agents.', { exact: false })).toBeVisible();
+    await expect(page.getByText('builder', { exact: true })).toBeVisible();
+    await expect(page.getByText('127.0.0.1:', { exact: false })).toBeVisible();
+    await expect(page.getByText('Signed in with ChatGPT')).toBeVisible();
     await expect(page.getByRole('textbox')).toHaveCount(0);
     await page.getByLabel('Sessions', { exact: true }).tap();
     await page.getByRole('button', { name: 'New session' }).tap();
     await page.getByRole('button', { name: 'Codex', exact: true }).tap();
     await expect(page.getByText('Tap the mic to talk to Codex.', { exact: false })).toBeVisible();
-    await expect(page.getByText('Slide to select', { exact: false })).toBeInViewport();
+    await expect(page.getByText('slide to select', { exact: false })).toBeInViewport();
   });
 });
 
@@ -159,6 +234,6 @@ if (sample) {
     await record(page, 10500);
     await expect(page.getByTestId('draft')).toContainText(/country/i, { timeout: 100000 });
     await expect(page.getByLabel('Send', { exact: true })).toBeEnabled();
-    await expect(page.getByText(/I got your message/)).toHaveCount(0);
+    await expect(page.getByText(/Reply to/)).toHaveCount(0);
   });
 }

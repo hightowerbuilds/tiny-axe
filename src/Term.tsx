@@ -1,0 +1,71 @@
+// Small terminal-style pieces shared by every screen.
+import React, { useEffect, useState } from 'react';
+import { Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
+import { colors as c, fonts as f, stateLook } from './theme';
+import type { SessionState } from './protocol';
+
+const SPIN = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'];
+
+export function Spinner({ color = c.amber, size = 15 }: { color?: string; size?: number }) {
+  const [frame, setFrame] = useState(0);
+  useEffect(() => {
+    const timer = setInterval(() => setFrame(n => (n + 1) % SPIN.length), 90);
+    return () => clearInterval(timer);
+  }, []);
+  return <Text style={[s.glyph, { color, fontSize: size }]}>{SPIN[frame]}</Text>;
+}
+
+export function StateGlyph({ state, size = 15 }: { state: SessionState; size?: number }) {
+  const look = stateLook[state];
+  return state === 'working' ? <Spinner color={look.color} size={size} />
+    : <Text style={[s.glyph, { color: look.color, fontSize: size }]}>{look.glyph}</Text>;
+}
+
+// A rule with a label in it: ── agents ─────────
+export function Rule({ label, right }: { label?: string; right?: React.ReactNode }) {
+  return (
+    <View style={s.rule} accessibilityRole={label ? 'header' : undefined}>
+      <View style={[s.line, { flex: 0, width: 14 }]} />
+      {label ? <Text style={s.ruleText}>{label}</Text> : null}
+      <View style={s.line} />
+      {right}
+    </View>
+  );
+}
+
+// A bracketed text button: [ new session ]
+export function Button({ label, onPress, tone = 'plain', disabled, accessibilityLabel, style }: {
+  label: string; onPress: () => void; tone?: 'accent' | 'plain' | 'danger'; disabled?: boolean;
+  accessibilityLabel?: string; style?: StyleProp<ViewStyle>;
+}) {
+  const color = tone === 'accent' ? c.orange : tone === 'danger' ? c.red : c.text;
+  return (
+    <Pressable accessibilityRole="button" accessibilityLabel={accessibilityLabel ?? label}
+      accessibilityState={{ disabled: !!disabled }} disabled={disabled} onPress={onPress} hitSlop={6}
+      style={({ pressed }) => [s.button, { borderColor: tone === 'plain' ? c.line : color },
+        pressed && { backgroundColor: c.raised }, disabled && { opacity: 0.4 }, style]}>
+      <Text style={[s.buttonText, { color }]}>{label}</Text>
+    </Pressable>
+  );
+}
+
+export function Code({ children }: { children: string }) {
+  return (
+    <View style={s.code}>
+      <Text style={s.prompt}>$ </Text>
+      <Text selectable style={s.codeText}>{children}</Text>
+    </View>
+  );
+}
+
+const s = StyleSheet.create({
+  glyph: { fontFamily: f.strong, width: 16, textAlign: 'center' },
+  rule: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 22 },
+  line: { flex: 1, height: 1, backgroundColor: c.line },
+  ruleText: { fontFamily: f.medium, fontSize: 12, color: c.muted, letterSpacing: 0.4 },
+  button: { borderWidth: 1, borderRadius: 6, minHeight: 44, paddingHorizontal: 14, alignItems: 'center', justifyContent: 'center' },
+  buttonText: { fontFamily: f.strong, fontSize: 14 },
+  code: { flexDirection: 'row', backgroundColor: c.frame, borderWidth: 1, borderColor: c.line, borderRadius: 6, padding: 12 },
+  prompt: { fontFamily: f.strong, fontSize: 13, color: c.orange },
+  codeText: { flex: 1, fontFamily: f.regular, fontSize: 13, lineHeight: 19, color: c.text },
+});

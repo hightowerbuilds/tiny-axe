@@ -3,31 +3,31 @@ import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-nati
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { useFonts } from 'expo-font';
-import { MessagesSquare, Settings as Gear } from 'lucide-react-native';
-import { DMSans_400Regular } from '@expo-google-fonts/dm-sans/400Regular';
-import { DMSans_500Medium } from '@expo-google-fonts/dm-sans/500Medium';
-import { DMSans_700Bold } from '@expo-google-fonts/dm-sans/700Bold';
-import { Fraunces_600SemiBold } from '@expo-google-fonts/fraunces/600SemiBold';
+import { JetBrainsMono_400Regular } from '@expo-google-fonts/jetbrains-mono/400Regular';
+import { JetBrainsMono_500Medium } from '@expo-google-fonts/jetbrains-mono/500Medium';
+import { JetBrainsMono_700Bold } from '@expo-google-fonts/jetbrains-mono/700Bold';
 import Home from './src/Home';
 import Session from './src/Session';
 import Settings from './src/Settings';
 import { colors as c, fonts as f, vibrate } from './src/theme';
 import { savedPair, exchange } from './src/client';
-import type { Pair, ProviderStatus, Request, SessionInfo, Turn } from './src/protocol';
-import { upsert, type OpenSession } from './src/sessions';
+import type { Pair, ProviderStatus, Request, SessionInfo } from './src/protocol';
+import type { OpenSession } from './src/sessions';
 
 type Tab = 'sessions' | 'settings';
+// While an agent works, the list checks back this often to catch it finishing.
+const LIST_POLL_MS = 3500;
 
 export default function App() {
   const [loaded, error] = useFonts({
-    DMRegular: DMSans_400Regular, DMMedium: DMSans_500Medium,
-    DMBold: DMSans_700Bold, Fraunces: Fraunces_600SemiBold,
+    JetBrainsMono: JetBrainsMono_400Regular, JetBrainsMonoMedium: JetBrainsMono_500Medium,
+    JetBrainsMonoBold: JetBrainsMono_700Bold,
   });
   return (
     <SafeAreaProvider>
-      <StatusBar style="dark" />
+      <StatusBar style="light" />
       <View style={s.background}>
-        {loaded || error ? <Shell /> : <ActivityIndicator color={c.ink} />}
+        {loaded || error ? <Shell /> : <ActivityIndicator color={c.orange} />}
       </View>
     </SafeAreaProvider>
   );
@@ -44,8 +44,8 @@ function Shell() {
   const [tab, setTab] = useState<Tab>('sessions');
   const [open, setOpen] = useState<OpenSession | null>(null);
   const [sessions, setSessions] = useState<SessionInfo[]>([]);
-  const [history, setHistory] = useState<Record<string, Turn[]>>({});
   const [host, setHost] = useState('');
+  const [online, setOnline] = useState<boolean | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [providers, setProviders] = useState<ProviderStatus[] | null>(null);
@@ -57,7 +57,7 @@ function Shell() {
   useEffect(() => {
     let alive = true;
     savedPair().then(saved => { if (alive) setPair(saved); })
-      .catch(() => setError('Couldn’t restore the builder connection. Pair again in Settings.'))
+      .catch(() => setError('Couldn’t restore the builder connection. Pair again.'))
       .finally(() => { if (alive) setReady(true); });
     return () => {
       alive = false;
@@ -79,22 +79,31 @@ function Shell() {
     }
   }
 
-  async function refreshSessions() {
+  async function refreshSessions(quiet = false) {
     if (!current.current) return;
-    setLoading(true);
-    setError('');
+    if (!quiet) { setLoading(true); setError(''); }
     try {
       const reply = await ask({ kind: 'sessions' });
-      if (reply?.kind === 'sessions') { setSessions(reply.sessions); setHost(reply.host); }
+      if (reply?.kind !== 'sessions') return;
+      setSessions(reply.sessions);
+      setHost(reply.host);
+      setOnline(true);
+      setError('');
     } catch (err) {
+      setOnline(false);
       setError(message(err, 'Couldn’t load sessions from your builder.'));
     } finally {
-      setLoading(false);
+      if (!quiet) setLoading(false);
     }
   }
+  const home = ready && !!pair && tab === 'sessions' && !open;
+  useEffect(() => { if (home) void refreshSessions(); }, [home, pair]);
+  const anyWorking = sessions.some(x => x.state === 'working');
   useEffect(() => {
-    if (ready && pair && tab === 'sessions' && !open) void refreshSessions();
-  }, [ready, pair, tab, open]);
+    if (!home || !anyWorking) return;
+    const timer = setInterval(() => void refreshSessions(true), LIST_POLL_MS);
+    return () => clearInterval(timer);
+  }, [home, anyWorking]);
 
   async function loadProviders(fresh = false) {
     if (!current.current || (providers && !fresh)) return;
@@ -111,32 +120,12 @@ function Shell() {
   function changePair(next: Pair | null) {
     setPair(next);
     setSessions([]);
-    setHistory({});
     setProviders(null);
     setHost('');
+    setOnline(next ? null : false);
     setError('');
     setOpen(null);
     setTab('sessions');
-  }
-
-  async function openSession(info: SessionInfo) {
-    if (haptics) vibrate('tick');
-    setOpen({ key: info.id, id: info.id, provider: info.provider, title: info.title });
-    if (!pair || history[info.id]) return;
-    try {
-      const reply = await ask({ kind: 'session', thread: info.id });
-      if (reply?.kind === 'session') setHistory(old => ({ ...old, [info.id]: reply.turns }));
-    } catch (err) {
-      setOpen(null);
-      setError(message(err, 'Couldn’t open that session.'));
-      void refreshSessions();
-    }
-  }
-
-  function recordTurn(thread: string, turn: Turn) {
-    if (!open) return;
-    setHistory(old => ({ ...old, [thread]: [...(old[thread] ?? []), turn] }));
-    setSessions(list => upsert(list, thread, open.provider, turn));
   }
 
   function select(next: Tab) {
@@ -144,27 +133,34 @@ function Shell() {
     setTab(next);
   }
 
-  if (!ready) return <ActivityIndicator color={c.ink} />;
+  if (!ready) return <ActivityIndicator color={c.orange} />;
+  const status = !pair ? { color: c.faint, text: 'unpaired' }
+    : online === false ? { color: c.red, text: 'offline' }
+    : online ? { color: c.green, text: 'online' } : { color: c.amber, text: 'connecting' };
   return (
     <SafeAreaView style={s.page} edges={['top', 'bottom', 'left', 'right']}>
-      {open ? <Session key={open.key} pair={pair} session={open} haptics={haptics}
-          history={open.id ? history[open.id] : undefined} onBack={() => setOpen(null)} onTurn={recordTurn} />
+      <View style={s.status} accessibilityLabel={'Tiny Axe, ' + (host || 'no builder') + ', ' + status.text}>
+        <Text style={s.brand}>tiny-axe</Text>
+        <Text numberOfLines={1} style={s.host}>▸ {pair ? host || pair.address : 'no builder'}</Text>
+        <Text style={[s.online, { color: status.color }]}>● {status.text}</Text>
+      </View>
+      {open && pair ? <Session key={open.key} ask={ask} session={open} haptics={haptics} onBack={() => setOpen(null)} />
       : <>
         <View style={s.flex}>
           {tab === 'sessions'
-            ? <Home pair={pair} host={host} sessions={sessions} loading={loading} error={error}
-                providers={providers} providersError={providersError} onRefresh={() => void refreshSessions()}
-                onLoadProviders={() => void loadProviders()} onOpen={info => void openSession(info)}
+            ? <Home pair={pair} host={host} haptics={haptics} sessions={sessions} loading={loading} error={error}
+                providers={providers} providersError={providersError} onPair={changePair}
+                onRefresh={() => void refreshSessions()} onLoadProviders={() => void loadProviders()}
+                onOpen={info => { if (haptics) vibrate('tick'); setOpen({ key: info.id, id: info.id, provider: info.provider, title: info.title }); }}
                 onNew={provider => setOpen({ key: 'new-' + Date.now(), provider })} onSettings={() => select('settings')} />
             : <Settings pair={pair} host={host} onChange={changePair} haptics={haptics} setHaptics={setHaptics}
                 providers={providers} providersError={providersError} onLoadProviders={fresh => void loadProviders(fresh)} />}
         </View>
         <View style={s.tabs} accessibilityRole="tablist">
-          {([['sessions', 'Sessions', MessagesSquare], ['settings', 'Settings', Gear]] as const).map(([id, label, Icon]) =>
-            <Pressable key={id} accessibilityRole="tab" accessibilityLabel={label} accessibilityState={{ selected: tab === id }}
-              onPress={() => select(id)} style={s.tab}>
-              <Icon size={23} color={tab === id ? c.green : c.mutedLight} strokeWidth={tab === id ? 2.3 : 2} />
-              <Text style={[s.tabText, tab === id && { color: c.green }]}>{label}</Text>
+          {([['sessions', 'Sessions', anyWorking ? 'sessions ⠿' : 'sessions'], ['settings', 'Settings', 'settings']] as const)
+            .map(([id, label, text]) => <Pressable key={id} accessibilityRole="tab" accessibilityLabel={label}
+              accessibilityState={{ selected: tab === id }} onPress={() => select(id)} style={[s.tab, tab === id && s.selected]}>
+              <Text style={[s.tabText, tab === id && { color: c.text }]}>{tab === id ? '[ ' + text + ' ]' : text}</Text>
             </Pressable>)}
         </View>
       </>}
@@ -173,10 +169,16 @@ function Shell() {
 }
 
 const s = StyleSheet.create({
-  background: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: '#E5E8DF' },
-  page: { flex: 1, width: '100%', maxWidth: 540, backgroundColor: c.paper },
+  background: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: c.frame },
+  page: { flex: 1, width: '100%', maxWidth: 540, backgroundColor: c.bg },
   flex: { flex: 1 },
-  tabs: { flexDirection: 'row', borderTopWidth: 1, borderTopColor: c.line, paddingTop: 8, paddingBottom: 4 },
-  tab: { flex: 1, alignItems: 'center', gap: 3, paddingVertical: 4 },
-  tabText: { fontFamily: f.strong, fontSize: 12, color: c.mutedLight },
+  status: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 8,
+    backgroundColor: c.panel, borderBottomWidth: 1, borderBottomColor: c.line },
+  brand: { fontFamily: f.strong, fontSize: 13, color: c.orange },
+  host: { flex: 1, fontFamily: f.regular, fontSize: 13, color: c.muted, marginLeft: 8 },
+  online: { fontFamily: f.medium, fontSize: 12 },
+  tabs: { flexDirection: 'row', borderTopWidth: 1, borderTopColor: c.line, backgroundColor: c.panel },
+  tab: { flex: 1, alignItems: 'center', paddingVertical: 13, borderTopWidth: 2, borderTopColor: 'transparent', marginTop: -1 },
+  selected: { borderTopColor: c.orange },
+  tabText: { fontFamily: f.medium, fontSize: 13, color: c.muted },
 });

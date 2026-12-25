@@ -12,18 +12,27 @@ export type Turn = { prompt: string; answer: string };
 export type ProviderStatus = {
   id: ProviderId; installed: boolean; signedIn: boolean; chat: boolean; detail: string;
 };
-export type SessionInfo = { id: string; title: string; provider: ProviderId; updated: number; turns: number };
+// working: an agent is running. done: it finished and nobody has looked yet.
+// failed: it stopped with an error and needs you. idle: seen and waiting for you.
+export type SessionState = 'working' | 'done' | 'failed' | 'idle';
+export type SessionInfo = {
+  id: string; title: string; provider: ProviderId; updated: number; turns: number; state: SessionState;
+};
 export type Request =
   | { kind: 'ping' }
-  | { kind: 'chat'; text: string; thread?: string; provider?: ProviderId }
+  // background: return at once and keep working after the phone leaves. Without it the reply waits.
+  | { kind: 'chat'; text: string; thread?: string; provider?: ProviderId; background?: boolean }
   | { kind: 'sessions' }
   | { kind: 'session'; thread: string }
+  | { kind: 'stop'; thread: string }
   | { kind: 'providers' };
 export type Reply =
   | { kind: 'ready'; host: string; features?: string[] }
   | { kind: 'answer'; text: string; thread: string }
+  | { kind: 'started'; thread: string }
   | { kind: 'sessions'; host: string; sessions: SessionInfo[] }
-  | { kind: 'session'; thread: string; provider: ProviderId; turns: Turn[] }
+  | { kind: 'session'; thread: string; provider: ProviderId; turns: Turn[]; state: SessionState; pending?: string; error?: string }
+  | { kind: 'stopped'; thread: string }
   | { kind: 'providers'; providers: ProviderStatus[] }
   | { kind: 'error'; message: string };
 

@@ -98,9 +98,9 @@ export default function Joystick(props: Props) {
     <View style={[styles.row, { height: size + 34 }]}>
       <Pressable accessibilityLabel="Undo" accessibilityRole="button" disabled={!canUndo}
         onPress={props.undo} style={({ pressed }) => [styles.side, pressed && styles.pressed, !canUndo && styles.dim]}>
-        <LinearGradient colors={active === 'undo' ? [c.green, c.ink] : ['#FFFFFC', '#E5E6DF']}
+        <LinearGradient colors={active === 'undo' ? ['#4A4A4A', '#3A3A3A'] : ['#363636', '#2A2A2A']}
           style={[styles.key, { width: side, height: side }]}>
-          <Undo2 color={active === 'undo' ? 'white' : c.ink} size={25} strokeWidth={1.9} />
+          <Undo2 color={active === 'undo' ? c.orange : c.text} size={24} strokeWidth={1.9} />
         </LinearGradient>
         <Text style={styles.caption}>Undo</Text>
       </Pressable>
@@ -110,20 +110,20 @@ export default function Joystick(props: Props) {
           accessibilityHint="Tap to start or stop recording. Slide left to undo or right to send. Tap again to confirm. Slide vertically to scroll."
           accessibilityState={{ disabled }} onAccessibilityTap={activate} testID="joystick"
           style={[styles.pad, { width: size, height: size, ...{ touchAction: 'none' } }]}>
-          <LinearGradient pointerEvents="none" colors={['#E0E2D9', '#FBFAF2', '#FFFFFF']} style={styles.bezel}>
-            <LinearGradient colors={['#112F27', '#215141', '#2B5A49']} style={styles.gate}>
+          <LinearGradient pointerEvents="none" colors={['#3C3C3C', '#2C2C2C', '#1E1E1E']} style={styles.bezel}>
+            <LinearGradient colors={['#161616', '#1C1C1C', '#232323']} style={styles.gate}>
               {!compact && <>
-                <ChevronUp style={styles.up} size={19} color={hover === 'up' ? 'white' : '#A2B8A8'} />
-                <ChevronDown style={styles.down} size={19} color={hover === 'down' ? 'white' : '#A2B8A8'} />
-                <ChevronLeft style={styles.left} size={19} color={active === 'undo' ? 'white' : '#A2B8A8'} />
-                <ChevronRight style={styles.right} size={19} color={active === 'send' ? 'white' : '#A2B8A8'} />
+                <ChevronUp style={styles.up} size={19} color={hover === 'up' ? c.orange : c.faint} />
+                <ChevronDown style={styles.down} size={19} color={hover === 'down' ? c.orange : c.faint} />
+                <ChevronLeft style={styles.left} size={19} color={active === 'undo' ? c.orange : c.faint} />
+                <ChevronRight style={styles.right} size={19} color={active === 'send' ? c.orange : c.faint} />
               </>}
               <Animated.View style={[styles.stick, { height: knob, width: knob,
                 transform: [...move.getTranslateTransform(), { scale: down ? 0.94 : 1 }] }]}>
-                <LinearGradient colors={recording ? ['#EB6644', '#C0341E'] : ['#FF923D', '#FF711B', '#ED5610']}
+                <LinearGradient colors={recording ? ['#F0715F', '#C8412E'] : ['#FF923D', '#FF711B', '#ED5610']}
                   style={styles.thumb}>
-                  {disabled ? <ActivityIndicator color="white" /> : recording ? <Square color="white" fill="white" size={icon * 0.7} /> :
-                    selection ? <Check size={icon} color="white" strokeWidth={2.4} /> : <Mic size={icon} color="white" strokeWidth={2.3} />}
+                  {disabled ? <ActivityIndicator color={c.onOrange} /> : recording ? <Square color={c.onOrange} fill={c.onOrange} size={icon * 0.7} /> :
+                    selection ? <Check size={icon} color={c.onOrange} strokeWidth={2.4} /> : <Mic size={icon} color={c.onOrange} strokeWidth={2.3} />}
                 </LinearGradient>
               </Animated.View>
             </LinearGradient>
@@ -134,11 +134,11 @@ export default function Joystick(props: Props) {
 
       <Pressable accessibilityRole="button" accessibilityLabel="Send" disabled={!canSend} onPress={props.send}
         style={({ pressed }) => [styles.side, pressed && styles.pressed]}>
-        <LinearGradient colors={active === 'send' ? ['#FF8C38', c.orange] : canSend ? ['#317357', c.ink] : ['#E5E8DF', '#DDE2D8']}
+        <LinearGradient colors={active === 'send' ? ['#FF8C38', c.orange] : canSend ? ['#3E3E3E', '#303030'] : ['#2C2C2C', '#272727']}
           style={[styles.key, { width: side, height: side }, !canSend && styles.off]}>
-          <ArrowUp size={26} color={canSend ? 'white' : '#718276'} strokeWidth={2.4} />
+          <ArrowUp size={25} color={active === 'send' ? c.onOrange : canSend ? c.orange : c.faint} strokeWidth={2.4} />
         </LinearGradient>
-        <Text style={[styles.caption, !canSend && { color: c.muted }]}>Send</Text>
+        <Text style={[styles.caption, !canSend && { color: c.faint }]}>Send</Text>
       </Pressable>
     </View>
   );
@@ -148,18 +148,18 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', marginHorizontal: 8, maxWidth: 426, alignSelf: 'center', width: '100%' },
   side: { flex: 1, justifyContent: 'center', alignItems: 'center', gap: 10, paddingVertical: 9 },
   center: { alignItems: 'center', gap: 8 },
-  key: { alignItems: 'center', justifyContent: 'center', borderRadius: 50, borderWidth: 1, borderColor: '#1A3A281F',
-    boxShadow: '0 3px 0 #19392820, 0 5px 7px #2233280C' },
-  off: { boxShadow: '0 2px 0 #19392818' },
-  caption: { color: c.ink, fontSize: 14, fontFamily: f.strong, lineHeight: 19 },
-  pad: { borderRadius: 100, boxShadow: '0 5px 9px #102A1F1F, 0 1px 2px #102A1F22' },
+  key: { alignItems: 'center', justifyContent: 'center', borderRadius: 50, borderWidth: 1, borderColor: '#444444',
+    boxShadow: '0 3px 0 #00000066, 0 5px 8px #00000040' },
+  off: { boxShadow: '0 2px 0 #00000040' },
+  caption: { color: c.soft, fontSize: 12, fontFamily: f.medium, lineHeight: 17, textTransform: 'lowercase' },
+  pad: { borderRadius: 100, boxShadow: '0 6px 12px #00000059, 0 1px 2px #00000066' },
   bezel: { borderRadius: 100, flex: 1, padding: 5 },
-  gate: { flex: 1, borderRadius: 100, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: '#113128' },
+  gate: { flex: 1, borderRadius: 100, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: '#111111' },
   up: { position: 'absolute', top: 1 },
   down: { position: 'absolute', bottom: 1 },
   left: { position: 'absolute', left: 1 },
   right: { position: 'absolute', right: 1 },
-  stick: { borderRadius: 80, backgroundColor: '#BA3E0D', paddingBottom: 4, boxShadow: '0 6px 9px #0C20198C' },
+  stick: { borderRadius: 80, backgroundColor: '#BA3E0D', paddingBottom: 4, boxShadow: '0 6px 10px #000000A6' },
   thumb: { flex: 1, alignItems: 'center', justifyContent: 'center', borderRadius: 80, borderWidth: 1.5, borderColor: '#FF934E', borderTopColor: '#FFD59D' },
   pressed: { opacity: 0.78, transform: [{ translateY: 2 }] },
   dim: { opacity: 0.42 },

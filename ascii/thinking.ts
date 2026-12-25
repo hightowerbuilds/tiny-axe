@@ -1,15 +1,15 @@
 // Runs inside a WebView (or an iframe on web), where Canvas text measurement exists.
-// Pretext measures each glyph of the ramp once in a proportional font. Every frame then
+// Pretext measures each glyph of the ramp once in the chosen font. Every frame then
 // fills each row with glyphs placed at their measured widths, so the ridges stay continuous.
 import { prepareWithSegments } from '@chenglou/pretext';
 
-const FONT = '500 10px "Helvetica Neue", Helvetica, Arial, sans-serif';
+const FONT = '500 10px Menlo, "SF Mono", ui-monospace, monospace';
 const LINE = 8;
 // From empty sky to dense rock. Spaces separate glyphs so Pretext gives one segment each.
 const RAMP = ['.', '·', ':', '-', '=', '+', '*', 'x', '#', '%', '@'];
-const INK = [25, 60, 50];
+const INK = [178, 175, 168];
 const ORANGE = [247, 105, 27];
-const SNOW = [137, 147, 138];
+const SNOW = [96, 94, 90];
 
 const canvas = document.createElement('canvas');
 document.body.append(canvas);

@@ -2,25 +2,40 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { createServer, type ServerResponse } from 'node:http';
 import {
   MAX_PROMPT, PROVIDERS, SKEW_MS, open, seal,
-  type ProviderId, type Reply, type Request, type SessionInfo, type Turn,
+  type ProviderId, type Reply, type Request, type SessionInfo, type SessionState, type Turn,
 } from '../src/protocol.ts';
 import type { Respond } from './claude.ts';
 import type { CheckProviders } from './providers.ts';
 
 const MAX_SESSIONS = 50;
 const MAX_TURNS = 200;
-type Session = { provider: ProviderId; cli?: string; title: string; turns: Turn[]; updated: number };
+export const MAX_JOBS = 3;
+const FAILED = 'The agent could not answer. Check it on your builder before retrying.';
+
+type Session = {
+  provider: ProviderId; cli?: string; title: string; turns: Turn[]; updated: number;
+  state: SessionState; pending?: string; error?: string; job?: AbortController;
+};
 
 export function createBridge(key: string, host: string, agents: Partial<Record<ProviderId, Respond>>,
   providers: CheckProviders = async () => []) {
   const seen = new Map<string, number>();
   // Phones only see handles created during this pairing, never the CLIs' own session IDs.
   const sessions = new Map<string, Session>();
-  let busy = false;
 
   function list(): SessionInfo[] {
-    return [...sessions].map(([id, s]) => ({ id, title: s.title, provider: s.provider, updated: s.updated, turns: s.turns.length }))
-      .sort((a, b) => b.updated - a.updated);
+    return [...sessions].map(([id, s]) => ({
+      id, title: s.title, provider: s.provider, updated: s.updated, turns: s.turns.length, state: s.state,
+    })).sort((a, b) => b.updated - a.updated);
+  }
+
+  // Moves a session to the end of the map, so the oldest idle one is evicted first.
+  function touch(thread: string, session: Session) {
+    session.updated = Date.now();
+    sessions.delete(thread);
+    sessions.set(thread, session);
+    if (sessions.size <= MAX_SESSIONS) return;
+    for (const [id, old] of sessions) if (old.state !== 'working') { sessions.delete(id); return; }
   }
 
   async function chat(body: Extract<Request, { kind: 'chat' }>, res: ServerResponse): Promise<Reply> {
@@ -32,37 +47,66 @@ export function createBridge(key: string, host: string, agents: Partial<Record<P
     const provider = existing?.provider ?? body.provider ?? 'claude';
     const respond = PROVIDERS.some(p => p.id === provider) ? agents[provider] : undefined;
     if (!respond) return { kind: 'error', message: 'Chat with this agent isn’t available on your builder yet.' };
-    if (busy) return { kind: 'error', message: 'Your builder is still working. Try again shortly.' };
-    busy = true;
+    if (existing?.state === 'working') return { kind: 'error', message: 'This session is still working.' };
+    if ([...sessions.values()].filter(s => s.state === 'working').length >= MAX_JOBS)
+      return { kind: 'error', message: `Your builder is already running ${MAX_JOBS} agents. Try again when one finishes.` };
+
+    const text = body.text.trim();
+    const thread = body.thread ?? randomUUID();
+    const session: Session = existing ?? { provider, title: text.replace(/\s+/g, ' ').slice(0, 80), turns: [], updated: 0, state: 'idle' };
     const controller = new AbortController();
-    res.once('close', () => { if (!res.writableEnded) controller.abort(); });
-    try {
-      const text = body.text.trim();
-      const answer = await respond(text, existing?.cli, controller.signal);
-      const thread = body.thread ?? randomUUID();
-      const session = existing ?? { provider, title: text.replace(/\s+/g, ' ').slice(0, 80), turns: [], updated: 0 };
+    Object.assign(session, { state: 'working', pending: text, error: undefined, job: controller });
+    touch(thread, session);
+
+    const job = respond(text, session.cli, controller.signal).then(answer => {
       session.cli = answer.session;
       session.turns = [...session.turns, { prompt: text, answer: answer.text }].slice(-MAX_TURNS);
-      session.updated = Date.now();
-      sessions.delete(thread);
-      sessions.set(thread, session);
-      if (sessions.size > MAX_SESSIONS) sessions.delete(sessions.keys().next().value!);
-      return { kind: 'answer', text: answer.text, thread };
-    } catch {
-      return { kind: 'error', message: 'The agent could not answer. Check it on your builder before retrying.' };
-    } finally {
-      busy = false;
+      session.state = 'done';
+      return answer.text;
+    }, () => {
+      session.state = controller.signal.aborted ? 'idle' : 'failed';
+      session.error = controller.signal.aborted ? undefined : FAILED;
+      return null;
+    }).finally(() => {
+      session.pending = undefined;
+      session.job = undefined;
+      if (sessions.get(thread) === session) touch(thread, session);
+    });
+
+    if (body.background) return { kind: 'started', thread };
+
+    // Older phones wait for the answer, and leaving cancels it.
+    res.once('close', () => { if (!res.writableEnded) controller.abort(); });
+    const answer = await job;
+    if (answer === null) {
+      if (!session.turns.length) sessions.delete(thread);
+      else Object.assign(session, { state: 'idle', error: undefined });
+      return { kind: 'error', message: FAILED };
     }
+    session.state = 'idle';
+    return { kind: 'answer', text: answer, thread };
   }
 
   async function dispatch(body: Request, res: ServerResponse): Promise<Reply> {
     switch (body?.kind) {
-      case 'ping': return { kind: 'ready', host, features: ['sessions', 'providers'] };
+      case 'ping': return { kind: 'ready', host, features: ['sessions', 'providers', 'background'] };
       case 'sessions': return { kind: 'sessions', host, sessions: list() };
       case 'session': {
         const session = typeof body.thread === 'string' ? sessions.get(body.thread) : undefined;
         if (!session) return { kind: 'error', message: 'This session expired. Start a new one.' };
-        return { kind: 'session', thread: body.thread, provider: session.provider, turns: session.turns };
+        const reply: Reply = {
+          kind: 'session', thread: body.thread, provider: session.provider, turns: session.turns,
+          state: session.state, pending: session.pending, error: session.error,
+        };
+        // Looking at a finished session is what clears it from "done" and "needs you".
+        if (session.state === 'done' || session.state === 'failed') Object.assign(session, { state: 'idle', error: undefined });
+        return reply;
+      }
+      case 'stop': {
+        const session = typeof body.thread === 'string' ? sessions.get(body.thread) : undefined;
+        if (!session) return { kind: 'error', message: 'This session expired. Start a new one.' };
+        session.job?.abort();
+        return { kind: 'stopped', thread: body.thread };
       }
       case 'providers':
         try { return { kind: 'providers', providers: await providers() }; }
