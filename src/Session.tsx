@@ -7,7 +7,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Markdown from './Markdown';
 import Thinking from './Thinking';
 import { colors as c, fonts as f, vibrate, type Feedback } from './theme';
-import { MAX_PROMPT, type SessionState, type Turn } from './protocol';
+import { MAX_PROMPT, type Approval, type SessionState, type Turn } from './protocol';
 import { providerColor, providerName, type Ask, type OpenSession } from './sessions';
 import { Button, KeyButton, Rule, Spinner, StateGlyph } from './Term';
 
@@ -29,6 +29,10 @@ export default function Session({ ask, session, haptics, onBack }: Props) {
   const [state, setStateValue] = useState<SessionState | null>(session.id ? null : 'idle');
   const [pending, setPending] = useState('');
   const [partial, setPartial] = useState('');
+  // A tool call waiting for your OK, and whether an answer to it is on its way.
+  const [approval, setApproval] = useState<Approval | null>(null);
+  const [answering, setAnswering] = useState(false);
+  const folder = useRef(session.folder);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState('');
   // While typing, the message box takes over the screen above the keyboard.
@@ -68,6 +72,12 @@ export default function Session({ ask, session, haptics, onBack }: Props) {
       setTurns(reply.turns);
       setPending(reply.pending ?? '');
       setPartial(reply.state === 'working' ? reply.partial ?? '' : '');
+      const asking = reply.state === 'working' ? reply.approval ?? null : null;
+      setApproval(old => {
+        if (asking && asking.call !== old?.call) feedback('tick');
+        return asking;
+      });
+      if (reply.folder) folder.current = reply.folder;
       setState(reply.state);
       if (was === 'working' && reply.state === 'done') feedback('sent');
       if (reply.error) {
@@ -98,7 +108,8 @@ export default function Session({ ask, session, haptics, onBack }: Props) {
     setSending(true);
     Keyboard.dismiss();
     try {
-      const reply = await ask({ kind: 'chat', text, thread: thread.current, provider: session.provider, background: true });
+      const reply = await ask({ kind: 'chat', text, thread: thread.current, provider: session.provider, background: true,
+        folder: thread.current ? undefined : session.folderId });
       if (!alive.current || !reply) return;
       if (reply.kind === 'started') {
         thread.current = reply.thread;
@@ -117,6 +128,20 @@ export default function Session({ ask, session, haptics, onBack }: Props) {
       if (alive.current) report(err instanceof Error ? err.message : 'Message failed. Your draft is still here.');
     } finally {
       if (alive.current) setSending(false);
+    }
+  }
+  async function answer(allow: boolean) {
+    const id = thread.current;
+    if (!id || !approval || answering) return;
+    setAnswering(true);
+    try {
+      const reply = await ask({ kind: 'approve', thread: id, call: approval.call, allow });
+      if (reply?.kind === 'error') report(reply.message);
+      if (alive.current) { setApproval(null); void load(id); }
+    } catch (err) {
+      if (alive.current) report(err instanceof Error ? err.message : 'Couldn’t reach your computer.');
+    } finally {
+      if (alive.current) setAnswering(false);
     }
   }
   async function stop() {
@@ -142,7 +167,9 @@ export default function Session({ ask, session, haptics, onBack }: Props) {
             style={({ pressed }) => [s.back, pressed && { opacity: 0.6 }]}>
             <Text style={s.backText}>‹ sessions</Text>
           </Pressable>
-          <Text style={[s.agent, { color: providerColor[session.provider] }]}>● {agent.toLowerCase()}</Text>
+          <Text numberOfLines={1} style={[s.agent, { color: providerColor[session.provider] }]}>
+            ● {agent.toLowerCase()}{folder.current ? <Text style={{ color: c.soft }}> · {folder.current}</Text> : null}
+          </Text>
         </View>
         <View style={s.bar}>
           {state && <StateGlyph state={state} />}
@@ -161,10 +188,22 @@ export default function Session({ ask, session, haptics, onBack }: Props) {
             </View>)}
             {pending ? <View style={s.turn}>
               <Text style={s.prompt}><Text style={{ color: c.orange }}>❯ </Text>{pending}</Text>
-              {partial ? <>
-                <Markdown text={partial} />
-                <View style={s.working}><Spinner /><Text style={s.sub}>{agent.toLowerCase()} is writing…</Text></View>
-              </> : <>
+              {partial ? <Markdown text={partial} /> : null}
+              {approval ? <View accessibilityLiveRegion="polite" style={s.ask}>
+                <Text style={s.askHead}><Text style={{ color: c.amber }}>▲ </Text>{agent.toLowerCase()} wants to {verb(approval.tool)}</Text>
+                <Text selectable style={s.askSummary}>{approval.summary}</Text>
+                {!!approval.detail && <ScrollView style={s.askDetail} nestedScrollEnabled>
+                  <Text selectable style={s.askDetailText}>{approval.detail}</Text>
+                </ScrollView>}
+                <View style={s.askButtons}>
+                  <KeyButton label="deny" accessibilityLabel="Deny" disabled={answering}
+                    onTouch={() => feedback('press')} onPress={() => void answer(false)} />
+                  <KeyButton label="allow" tone="accent" accessibilityLabel="Allow" disabled={answering} busy={answering}
+                    onTouch={() => feedback('press')} onPress={() => void answer(true)} />
+                </View>
+              </View>
+              : partial ? <View style={s.working}><Spinner /><Text style={s.sub}>{agent.toLowerCase()} is writing…</Text></View>
+              : <>
                 <View style={s.working}><Spinner /><Text style={s.sub}>{agent.toLowerCase()} is working…</Text></View>
                 <Thinking />
               </>}
@@ -197,6 +236,15 @@ export default function Session({ ask, session, haptics, onBack }: Props) {
   );
 }
 
+// What the agent is asking to do, in a few words.
+function verb(tool: string) {
+  if (tool === 'Bash') return 'run a command';
+  if (tool === 'Write') return 'write a file';
+  if (tool === 'Edit' || tool === 'MultiEdit' || tool === 'NotebookEdit') return 'edit a file';
+  if (tool === 'WebFetch') return 'fetch a web page';
+  return 'use ' + tool;
+}
+
 const s = StyleSheet.create({  flex: { flex: 1 },
   header: { paddingHorizontal: 16, paddingTop: 6, paddingBottom: 10, gap: 8 },
   bar: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 30 },
@@ -210,6 +258,12 @@ const s = StyleSheet.create({  flex: { flex: 1 },
   messages: { paddingHorizontal: 16, paddingTop: 16, paddingBottom: 24, gap: 22 },
   turn: { gap: 8 },
   prompt: { fontFamily: f.medium, fontSize: 14, lineHeight: 21, color: c.text },
+  ask: { marginLeft: 17, borderWidth: 1, borderColor: c.amber, borderRadius: 8, padding: 12, gap: 8, backgroundColor: c.panel },
+  askHead: { fontFamily: f.strong, fontSize: 14, color: c.text },
+  askSummary: { fontFamily: f.medium, fontSize: 13, color: c.text, backgroundColor: c.raised, borderRadius: 4, padding: 8 },
+  askDetail: { maxHeight: 180 },
+  askDetailText: { fontFamily: f.regular, fontSize: 12, lineHeight: 18, color: c.soft },
+  askButtons: { flexDirection: 'row', justifyContent: 'space-between', marginTop: 4 },
   working: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingLeft: 17 },
   note: { marginHorizontal: 18, flexDirection: 'row', alignItems: 'center', gap: 12, marginVertical: 6 },
   noteText: { flex: 1, color: c.muted, fontSize: 12, fontFamily: f.medium, lineHeight: 18 },

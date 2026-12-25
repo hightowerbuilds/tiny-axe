@@ -36,8 +36,8 @@ defmodule TinyAxe.Agents.Runner do
   end
 
   @doc """
-  Options: `exe`, `args`, `input` (sent on stdin), `handle` (fn event, memory -> actions) and
-  `finish` (fn memory, text -> result). `memory` is a map of what `{:set, ...}` and
+  Options: `exe`, `args`, `input` (sent on stdin), `handle` (fn event, memory -> actions),
+  `finish` (fn memory, text -> result), and optionally `cd` (the folder to run in) and `env`. `memory` is a map of what `{:set, ...}` and
   `{:push, ...}` stored.
   """
   def run(opts, session) do
@@ -53,8 +53,9 @@ defmodule TinyAxe.Agents.Runner do
           Port.open({:spawn_executable, sh}, [
             :binary, :exit_status, :hide,
             args: ["-c", ~s(exec "$0" "$@" < "$TINY_AXE_INPUT" 2>/dev/null), exe | opts.args],
-            env: [{~c"TINY_AXE_INPUT", String.to_charlist(file)}],
-            cd: TinyAxe.Bridge.workdir()
+            env: [{~c"TINY_AXE_INPUT", String.to_charlist(file)} |
+                  Enum.map(Map.get(opts, :env, []), fn {k, v} -> {String.to_charlist(k), String.to_charlist(v)} end)],
+            cd: Map.get(opts, :cd) || TinyAxe.Bridge.workdir()
           ])
 
         {:os_pid, os_pid} = Port.info(port, :os_pid)

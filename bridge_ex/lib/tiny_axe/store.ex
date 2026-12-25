@@ -19,6 +19,15 @@ defmodule TinyAxe.Store do
   def add_turn(store, id, turn), do: GenServer.call(store, {:add_turn, id, turn})
   def delete(store, id), do: GenServer.call(store, {:delete, id})
 
+  @doc "Folders the phone may start sessions in, chosen on this computer."
+  def folders(store), do: GenServer.call(store, :folders)
+  def add_folder(store, path), do: GenServer.call(store, {:add_folder, path})
+  def remove_folder(store, path), do: GenServer.call(store, {:remove_folder, path})
+
+  @doc "Records a decision on a tool call: who allowed or denied what, and when."
+  def audit(store, entry), do: GenServer.call(store, {:audit, entry})
+  def audit_log(store, session), do: GenServer.call(store, {:audit_log, session})
+
   @impl true
   def init(path) do
     if path != ":memory:", do: File.mkdir_p!(Path.dirname(path))
@@ -35,7 +44,16 @@ defmodule TinyAxe.Store do
       CREATE TABLE IF NOT EXISTS turns (
         session TEXT NOT NULL, n INTEGER NOT NULL, prompt TEXT NOT NULL, answer TEXT NOT NULL,
         PRIMARY KEY (session, n));
+      CREATE TABLE IF NOT EXISTS folders (
+        id TEXT PRIMARY KEY, path TEXT NOT NULL UNIQUE, name TEXT NOT NULL, added INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS audit (
+        at INTEGER NOT NULL, session TEXT NOT NULL, folder TEXT, tool TEXT NOT NULL,
+        summary TEXT NOT NULL, allowed INTEGER NOT NULL);
       """)
+
+    # Databases from before agent access have no folder column yet.
+    columns = all(db, "PRAGMA table_info(sessions)", []) |> Enum.map(&Enum.at(&1, 1))
+    unless "folder" in columns, do: :ok = Sqlite3.execute(db, "ALTER TABLE sessions ADD COLUMN folder TEXT")
 
     {:ok, db}
   end
@@ -47,15 +65,15 @@ defmodule TinyAxe.Store do
 
   def handle_call({:load, id}, _from, db) do
     reply =
-      case all(db, "SELECT id, provider, cli, title, updated, state, pending, error FROM sessions WHERE id = ?1", [id]) do
-        [[id, provider, cli, title, updated, state, pending, error]] ->
+      case all(db, "SELECT id, provider, cli, title, updated, state, pending, error, folder FROM sessions WHERE id = ?1", [id]) do
+        [[id, provider, cli, title, updated, state, pending, error, folder]] ->
           turns =
             db
             |> all("SELECT prompt, answer FROM turns WHERE session = ?1 ORDER BY n", [id])
             |> Enum.map(fn [prompt, answer] -> %{prompt: prompt, answer: answer} end)
 
           %{id: id, provider: provider, cli: cli, title: title, updated: updated, state: state,
-            pending: pending, error: error, turns: turns}
+            pending: pending, error: error, folder: folder, turns: turns}
 
         [] ->
           nil
@@ -66,11 +84,11 @@ defmodule TinyAxe.Store do
 
   def handle_call({:put, s}, _from, db) do
     run(db, """
-    INSERT INTO sessions (id, provider, cli, title, updated, state, pending, error)
-    VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+    INSERT INTO sessions (id, provider, cli, title, updated, state, pending, error, folder)
+    VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
     ON CONFLICT (id) DO UPDATE SET provider = ?2, cli = ?3, title = ?4, updated = ?5,
-      state = ?6, pending = ?7, error = ?8
-    """, [s.id, s.provider, s.cli, s.title, s.updated, s.state, s.pending, s.error])
+      state = ?6, pending = ?7, error = ?8, folder = ?9
+    """, [s.id, s.provider, s.cli, s.title, s.updated, s.state, s.pending, s.error, Map.get(s, :folder)])
 
     {:reply, :ok, db}
   end
@@ -86,6 +104,41 @@ defmodule TinyAxe.Store do
     run(db, "DELETE FROM turns WHERE session = ?1", [id])
     run(db, "DELETE FROM sessions WHERE id = ?1", [id])
     {:reply, :ok, db}
+  end
+
+  def handle_call(:folders, _from, db) do
+    rows = all(db, "SELECT id, path, name FROM folders ORDER BY name, path", [])
+    {:reply, Enum.map(rows, fn [id, path, name] -> %{id: id, path: path, name: name} end), db}
+  end
+
+  def handle_call({:add_folder, path}, _from, db) do
+    case all(db, "SELECT id, path, name FROM folders WHERE path = ?1", [path]) do
+      [[id, path, name]] ->
+        {:reply, %{id: id, path: path, name: name}, db}
+
+      [] ->
+        folder = %{id: Base.encode16(:crypto.strong_rand_bytes(6), case: :lower), path: path, name: Path.basename(path)}
+        run(db, "INSERT INTO folders (id, path, name, added) VALUES (?1, ?2, ?3, ?4)",
+          [folder.id, path, folder.name, System.system_time(:millisecond)])
+        {:reply, folder, db}
+    end
+  end
+
+  def handle_call({:remove_folder, path}, _from, db) do
+    found = all(db, "SELECT id FROM folders WHERE path = ?1", [path]) != []
+    run(db, "DELETE FROM folders WHERE path = ?1", [path])
+    {:reply, found, db}
+  end
+
+  def handle_call({:audit, e}, _from, db) do
+    run(db, "INSERT INTO audit (at, session, folder, tool, summary, allowed) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+      [System.system_time(:millisecond), e.session, e.folder, e.tool, e.summary, if(e.allowed, do: 1, else: 0)])
+    {:reply, :ok, db}
+  end
+
+  def handle_call({:audit_log, session}, _from, db) do
+    rows = all(db, "SELECT tool, summary, allowed FROM audit WHERE session = ?1 ORDER BY at, rowid", [session])
+    {:reply, Enum.map(rows, fn [tool, summary, allowed] -> %{tool: tool, summary: summary, allowed: allowed == 1} end), db}
   end
 
   defp all(db, sql, args) do

@@ -4,13 +4,31 @@ defmodule TinyAxe.Agents.Fake do
   after a short pause, and keeps working for as long as a file named `hold` exists in the
   bridge's home folder, so a test can hold an agent busy and then let it finish. While it
   waits it shows the start of its reply, the way Claude's streams in.
+
+  In a project folder, a prompt starting with "edit" asks the phone to approve an edit to
+  README.md first, the way Claude asks before using a tool, and says what was decided.
   """
   @behaviour TinyAxe.Agent
 
   @impl true
-  def run(prompt, _cli, session) do
+  def run(prompt, _cli, session, opts \\ %{}) do
     Process.sleep(250)
-    reply = "Reply to " <> prompt
+    folder = opts[:folder]
+
+    reply =
+      if folder && String.starts_with?(prompt, "edit") do
+        id = Base.encode16(:crypto.strong_rand_bytes(4), case: :lower)
+        input = %{"file_path" => Path.join(folder, "README.md"), "old_string" => "old line", "new_string" => "new line"}
+        send(session, {:agent_approval, self(), %{id: id, tool: "Edit", input: input, reply: self()}})
+
+        receive do
+          {:approval_answer, ^id, true, _} -> "Edited README.md"
+          {:approval_answer, ^id, false, _} -> "Left README.md alone"
+        end
+      else
+        "Reply to " <> prompt
+      end
+
     send(session, {:agent_partial, self(), reply |> String.split(" ") |> Enum.take(3) |> Enum.join(" ")})
     hold = Path.join(TinyAxe.Identity.home(), "hold")
     wait_while(hold)

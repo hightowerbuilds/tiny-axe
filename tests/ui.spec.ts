@@ -1,8 +1,8 @@
 import { test, expect, type Page } from '@playwright/test';
-import { spawn, type ChildProcess } from 'node:child_process';
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { once } from 'node:events';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -32,15 +32,19 @@ function holdAgents() {
   return () => release();
 }
 
-async function startElixirBridge(name: string) {
+// folder: also allow a project folder named "garden", the way you would on the computer.
+async function startElixirBridge(name: string, folder = false) {
   const home = mkdtempSync(join(tmpdir(), 'tiny-axe-ui-'));
   homes.push(home);
-  const child = spawn('mix', ['tiny_axe.bridge'], {
-    cwd: join(process.cwd(), 'bridge_ex'),
-    env: { ...process.env, TINY_AXE_HOME: home, TINY_AXE_HOST: '127.0.0.1', TINY_AXE_PORT: '0',
-      TINY_AXE_NAME: name, TINY_AXE_FAKE: '1', MIX_ENV: 'dev' },
-    stdio: ['ignore', 'pipe', 'inherit'],
-  });
+  const cwd = join(process.cwd(), 'bridge_ex');
+  const env = { ...process.env, TINY_AXE_HOME: home, TINY_AXE_HOST: '127.0.0.1', TINY_AXE_PORT: '0',
+    TINY_AXE_NAME: name, TINY_AXE_FAKE: '1', MIX_ENV: 'dev' };
+  if (folder) {
+    mkdirSync(join(home, 'garden'));
+    const allowed = spawnSync('mix', ['tiny_axe.bridge', '--allow', join(home, 'garden')], { cwd, env, encoding: 'utf8' });
+    if (allowed.status !== 0) throw new Error('Couldn’t allow the folder:\n' + allowed.stderr);
+  }
+  const child = spawn('mix', ['tiny_axe.bridge'], { cwd, env, stdio: ['ignore', 'pipe', 'inherit'] });
   bridges.push(child);
   // Keep reading its output after the code appears, so its log never hits a closed pipe.
   return new Promise<string>((resolve, reject) => {
@@ -61,9 +65,9 @@ function proxy(page: Page, port: string) {
   });
 }
 
-async function startBridge(page: Page, name: string) {
+async function startBridge(page: Page, name: string, folder = false) {
   if (elixir) {
-    const code = await startElixirBridge(name);
+    const code = await startElixirBridge(name, folder);
     await proxy(page, code.split(':')[3]!);
     return code;
   }
@@ -239,4 +243,37 @@ test('signs in to a second computer once and switches between them', async ({ pa
   await expect(page.getByRole('button', { name: 'Use Test Linux' })).toHaveCount(0);
   await page.getByLabel('Sessions', { exact: true }).tap();
   await expect(page.getByText('▸ Test Mac')).toBeVisible();
+});
+
+test('Claude works in a project folder and asks before each edit', async ({ page }) => {
+  test.skip(!elixir, 'Only the Elixir bridge has project folders.');
+  const studio = await startBridge(page, 'Test Studio', true);
+  await page.goto('/');
+  await expect(page.getByText('npm run bridge')).toBeVisible({ timeout: 60000 });
+  await pair(page, studio);
+  await expect(page.getByText('▸ Test Studio')).toBeVisible();
+  await page.getByRole('button', { name: 'New session' }).tap();
+  await page.getByRole('button', { name: 'Claude', exact: true }).tap();
+  await expect(page.getByText('where should claude work?')).toBeVisible();
+  await expect(page.getByText('each after your OK')).toBeVisible();
+  await page.getByRole('button', { name: 'Work in garden' }).tap();
+  await expect(page.getByText(/● claude · garden/)).toBeVisible();
+
+  await say(page, 'edit the readme');
+  await expect(page.getByText('claude wants to edit a file')).toBeVisible();
+  await expect(page.getByText('edit README.md', { exact: true })).toBeVisible();
+  await expect(page.getByText(/- old line/)).toBeVisible();
+
+  // It waits for you even after you leave, and the list says so.
+  await page.getByLabel('Back to sessions').tap();
+  await expect(page.getByText('needs you · 1')).toBeVisible();
+  await expect(page.getByText(/approve ›/)).toBeVisible();
+  await page.getByRole('button', { name: /^edit the readme, Claude, in garden, waiting for your OK/ }).tap();
+  await page.getByLabel('Allow', { exact: true }).tap();
+  await expect(page.getByText('Edited README.md', { exact: true })).toBeVisible({ timeout: 10000 });
+  await expect(page.getByText('claude wants to edit a file')).toHaveCount(0);
+
+  await say(page, 'edit it again');
+  await page.getByLabel('Deny', { exact: true }).tap();
+  await expect(page.getByText('Left README.md alone', { exact: true })).toBeVisible({ timeout: 10000 });
 });

@@ -3,7 +3,8 @@ defmodule TinyAxe.Agents.Google do
   Gemini through Google's official Antigravity CLI (`agy`), which replaced Gemini CLI for
   Google One plans, signed in to your own Google account (or a Gemini API key). It runs
   headless, as Google's terms allow, in its sandbox and without slash commands. Tool requests
-  that need permission can't be answered headless, so they don't run.
+  that need permission can't be answered headless, so they don't run: in a project folder it
+  can read but not change anything.
 
   The prompt goes in on stdin as one `stream-json` message, never on the command line. The
   reply streams in as `text_delta` pieces; the final `result` event is the answer.
@@ -19,9 +20,9 @@ defmodule TinyAxe.Agents.Google do
   def input(prompt), do: JSON.encode!(%{event: "user", message: %{content: prompt}}) <> "\n"
 
   @impl true
-  def run(prompt, cli, session) do
-    Runner.run(%{exe: Runner.find("agy"), args: args(cli), input: input(prompt), handle: &handle/2, finish: &finish/2},
-      session)
+  def run(prompt, cli, session, opts \\ %{}) do
+    Runner.run(%{exe: Runner.find("agy"), args: args(cli), input: input(prompt), cd: opts[:folder],
+      handle: &handle/2, finish: &finish/2}, session)
   end
 
   def handle(%{"event" => "init", "conversation_id" => id}, _memory) when is_binary(id), do: {:set, :conversation, id}

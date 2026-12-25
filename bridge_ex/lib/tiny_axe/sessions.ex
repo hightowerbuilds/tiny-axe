@@ -61,6 +61,9 @@ defmodule TinyAxe.Sessions do
     info = existing && Session.info(existing)
     provider = (info && info.provider) || body["provider"] || "claude"
     working = Enum.count(list(ctx), &(&1.state == "working"))
+    # A session keeps the folder it was started in. It must still be allowed and still exist.
+    folder_id = if info, do: Map.get(info, :folder), else: body["folder"]
+    folder = folder_id && Enum.find(Store.folders(ctx.store), &(&1.id == folder_id))
 
     cond do
       not is_binary(text) or String.trim(text) == "" or utf16_length(text) > TinyAxe.Protocol.max_prompt() ->
@@ -75,26 +78,35 @@ defmodule TinyAxe.Sessions do
       info && info.state == "working" ->
         {:error, "This session is still working."}
 
+      folder_id != nil and not is_binary(folder_id) ->
+        {:error, "Update the Tiny Axe bridge on this computer."}
+
+      folder_id != nil and folder == nil ->
+        {:error, "This folder isn’t allowed on this computer anymore."}
+
+      folder != nil and not File.dir?(folder.path) ->
+        {:error, "This folder is missing on this computer."}
+
       working >= @max_jobs ->
         {:error, "This computer is already running #{@max_jobs} agents. Try again when one finishes."}
 
       true ->
         text = String.trim(text)
-        pid = existing || create(ctx, provider, text)
+        pid = existing || create(ctx, provider, text, folder_id)
 
-        case Session.start_job(pid, text, waiter) do
+        case Session.start_job(pid, text, waiter, folder && folder.path) do
           :ok -> {:started, Map.get(info || %{}, :id) || Session.info(pid).id}
           error -> error
         end
     end
   end
 
-  defp create(ctx, provider, text) do
+  defp create(ctx, provider, text, folder) do
     id = uuid()
     title = text |> String.split(~r/\s+/u, trim: true) |> Enum.join(" ") |> String.slice(0, 80)
 
     Store.put(ctx.store, %{id: id, provider: provider, cli: nil, title: title, updated: now(),
-      state: "idle", pending: nil, error: nil})
+      state: "idle", pending: nil, error: nil, folder: folder})
 
     pid = find(ctx, id)
     evict(ctx)

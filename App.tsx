@@ -12,7 +12,7 @@ import Settings from './src/Settings';
 import { colors as c, fonts as f, vibrate } from './src/theme';
 import { addComputer, exchange, loadComputers, removeComputer, saveComputers, type Computers } from './src/client';
 import { decodePair } from './src/protocol';
-import type { Pair, ProviderStatus, Request, SessionInfo } from './src/protocol';
+import type { Folder, Pair, ProviderStatus, Request, SessionInfo } from './src/protocol';
 import type { OpenSession } from './src/sessions';
 
 type Tab = 'sessions' | 'settings';
@@ -52,6 +52,8 @@ function Shell() {
   const [error, setError] = useState('');
   const [providers, setProviders] = useState<ProviderStatus[] | null>(null);
   const [providersError, setProvidersError] = useState('');
+  // Project folders on the active computer. An older bridge has none.
+  const [folders, setFolders] = useState<Folder[] | null>(null);
   const current = useRef(pair);
   current.current = pair;
   const inflight = useRef(new Set<AbortController>());
@@ -114,6 +116,8 @@ function Shell() {
     try {
       const reply = await ask({ kind: 'providers' });
       if (reply?.kind === 'providers') setProviders(reply.providers);
+      const list = await ask({ kind: 'folders' }).catch(() => null);
+      setFolders(list?.kind === 'folders' ? list.folders : []);
     } catch (err) {
       setProvidersError(message(err, 'Couldn’t check the agents on your computer.'));
     }
@@ -147,6 +151,7 @@ function Shell() {
   function reset() {
     setSessions([]);
     setProviders(null);
+    setFolders(null);
     setHost('');
     setOnline(null);
     setError('');
@@ -178,10 +183,11 @@ function Shell() {
         <View style={s.flex}>
           {tab === 'sessions'
             ? <Home pair={pair} host={host} haptics={haptics} sessions={sessions} loading={loading} error={error}
-                providers={providers} providersError={providersError} onAdd={addOne}
-                onRefresh={() => void refreshSessions()} onLoadProviders={() => void loadProviders()}
-                onOpen={info => { if (haptics) vibrate('tick'); setOpen({ key: info.id, id: info.id, provider: info.provider, title: info.title }); }}
-                onNew={provider => setOpen({ key: 'new-' + Date.now(), provider })} onSettings={() => select('settings')} />
+                providers={providers} providersError={providersError} folders={folders} onAdd={addOne}
+                onRefresh={() => void refreshSessions()} onLoadProviders={() => void loadProviders(true)}
+                onOpen={info => { if (haptics) vibrate('tick'); setOpen({ key: info.id, id: info.id, provider: info.provider, title: info.title, folder: info.folder }); }}
+                onNew={(provider, folder) => setOpen({ key: 'new-' + Date.now(), provider, folderId: folder?.id, folder: folder?.name })}
+                onSettings={() => select('settings')} />
             : <Settings pair={pair} host={host} computers={computers} onAdd={addOne} onUse={pickOne} onRemove={removeOne} haptics={haptics} setHaptics={setHaptics}
                 providers={providers} providersError={providersError} onLoadProviders={fresh => void loadProviders(fresh)} />}
         </View>

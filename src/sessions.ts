@@ -1,7 +1,8 @@
 import { PROVIDERS, type ProviderId, type Reply, type Request } from './protocol';
 import { colors } from './theme';
 
-export type OpenSession = { key: string; id?: string; provider: ProviderId; title?: string };
+// folderId: the folder a new session starts in. folder: its name, for showing.
+export type OpenSession = { key: string; id?: string; provider: ProviderId; title?: string; folderId?: string; folder?: string };
 // Sends a request to the computer in use. Returns null when the pairing changed in the meantime.
 export type Ask = (body: Request) => Promise<Reply | null>;
 
@@ -17,7 +18,8 @@ export const providerColor: Record<ProviderId, string> = {
 export const CONNECT: Record<ProviderId, { install: string; signIn: string; signInNote?: string }> = {
   claude: { install: 'curl -fsSL https://claude.ai/install.sh | bash', signIn: 'claude auth login' },
   codex: { install: 'npm install -g @openai/codex', signIn: 'codex login' },
-  gemini: { install: 'npm install -g @google/gemini-cli', signIn: 'gemini', signInNote: 'Then choose Sign in with Google.' },
+  // Google's agent is the Antigravity CLI, which replaced Gemini CLI for Google One plans.
+  gemini: { install: 'curl -fsSL https://antigravity.google/cli/install.sh | bash', signIn: 'agy login' },
 };
 
 // Short, terminal-style ages: now, 4m, 2h, 3d.

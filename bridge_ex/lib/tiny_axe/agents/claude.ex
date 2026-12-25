@@ -1,7 +1,14 @@
 defmodule TinyAxe.Agents.Claude do
   @moduledoc """
-  Claude through the official `claude` CLI, signed in to your own plan: print mode, safe mode,
-  no tools, no MCP servers, no slash commands. The prompt goes in on stdin as plain text.
+  Claude through the official `claude` CLI, signed in to your own plan. The prompt goes in on
+  stdin as plain text, and slash commands are off.
+
+  Plain chat: safe mode, no tools, no MCP servers.
+
+  In a project folder: Claude gets the tools for working on a project (`@project_tools`), in
+  `--restricted` mode (file tools confined to the folder, your own Claude settings files
+  ignored, no bypassing permissions), and every tool call that needs permission goes to the
+  phone through Tiny Axe's approval tool, the only MCP server it loads.
 
   The reply streams in (`stream-json` with partial messages); the final `result` event is the
   answer that is saved.
@@ -9,11 +16,25 @@ defmodule TinyAxe.Agents.Claude do
   @behaviour TinyAxe.Agent
   alias TinyAxe.Agents.Runner
 
-  def args(cli) do
-    ["-p", "--safe-mode", "--tools", "", "--strict-mcp-config", "--disable-slash-commands",
-     "--output-format", "stream-json", "--verbose", "--include-partial-messages"] ++
-      if(cli, do: ["--resume", cli], else: [])
+  # What Claude may use in a project folder. Reading and searching run on their own; editing,
+  # commands and fetching ask the phone first. Restricted mode only keeps Bash when it is named.
+  @project_tools ~w(Bash Read Edit Write NotebookEdit Glob Grep WebSearch WebFetch)
+
+  @stream ["--disable-slash-commands", "--output-format", "stream-json", "--verbose", "--include-partial-messages"]
+
+  def args(cli, approvals \\ nil)
+
+  def args(cli, nil),
+    do: ["-p", "--safe-mode", "--tools", "", "--strict-mcp-config"] ++ @stream ++ resume(cli)
+
+  def args(cli, config) do
+    ["-p", "--restricted", "--tools", Enum.join(@project_tools, ","), "--strict-mcp-config", "--mcp-config", config,
+     "--permission-mode", "default", "--permission-prompts", "host",
+     "--permission-prompt-tool", "mcp__tinyaxe__approve"] ++ @stream ++ resume(cli)
   end
+
+  defp resume(nil), do: []
+  defp resume(cli), do: ["--resume", cli]
 
   def executable do
     local = Path.join(System.user_home!(), ".local/bin/claude")
@@ -21,7 +42,25 @@ defmodule TinyAxe.Agents.Claude do
   end
 
   @impl true
-  def run(prompt, cli, session) do
+  def run(prompt, cli, session, opts \\ %{})
+
+  def run(prompt, cli, session, %{folder: folder}) when is_binary(folder) do
+    case TinyAxe.Agents.Approvals.open(session) do
+      nil ->
+        {:error, :no_approvals}
+
+      approvals ->
+        try do
+          # Waiting on the phone can take a while; Claude shouldn't give up on the approval tool first.
+          Runner.run(%{exe: executable(), args: args(cli, approvals.config), input: prompt, cd: folder,
+            env: %{"MCP_TOOL_TIMEOUT" => "660000"}, handle: &handle/2, finish: &finish/2}, session)
+        after
+          approvals.close.()
+        end
+    end
+  end
+
+  def run(prompt, cli, session, _opts) do
     Runner.run(%{exe: executable(), args: args(cli), input: prompt, handle: &handle/2, finish: &finish/2}, session)
   end
 

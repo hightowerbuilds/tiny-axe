@@ -17,11 +17,20 @@ export type ProviderStatus = {
 export type SessionState = 'working' | 'done' | 'failed' | 'idle';
 export type SessionInfo = {
   id: string; title: string; provider: ProviderId; updated: number; turns: number; state: SessionState;
+  // folder: the project folder's name. waiting: the agent is waiting for you to approve a tool call.
+  folder?: string; waiting?: boolean;
 };
+// A project folder chosen on the computer. path is written from the home folder (~/code/app).
+export type Folder = { id: string; name: string; path: string };
+// A tool call the agent wants to make: summary is one line (a command, "edit README.md"), detail the rest.
+export type Approval = { call: string; tool: string; summary: string; detail: string };
 export type Request =
   | { kind: 'ping' }
   // background: return at once and keep working after the phone leaves. Without it the reply waits.
-  | { kind: 'chat'; text: string; thread?: string; provider?: ProviderId; background?: boolean }
+  // folder: a Folder id, only when starting a session. Later messages stay in the session's folder.
+  | { kind: 'chat'; text: string; thread?: string; provider?: ProviderId; background?: boolean; folder?: string }
+  | { kind: 'folders' }
+  | { kind: 'approve'; thread: string; call: string; allow: boolean }
   | { kind: 'sessions' }
   | { kind: 'session'; thread: string }
   | { kind: 'stop'; thread: string }
@@ -32,7 +41,10 @@ export type Reply =
   | { kind: 'started'; thread: string }
   | { kind: 'sessions'; host: string; sessions: SessionInfo[] }
   // partial: the reply written so far while the agent works, from bridges that stream.
-  | { kind: 'session'; thread: string; provider: ProviderId; turns: Turn[]; state: SessionState; pending?: string; partial?: string; error?: string }
+  | { kind: 'session'; thread: string; provider: ProviderId; turns: Turn[]; state: SessionState; pending?: string; partial?: string;
+      error?: string; folder?: string; approval?: Approval }
+  | { kind: 'folders'; folders: Folder[] }
+  | { kind: 'approved'; thread: string; call: string }
   | { kind: 'stopped'; thread: string }
   | { kind: 'providers'; providers: ProviderStatus[] }
   | { kind: 'error'; message: string };

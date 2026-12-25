@@ -51,15 +51,48 @@ defmodule TinyAxe.Router do
   end
 
   defp dispatch(ctx, %{"kind" => "ping"}),
-    do: %{kind: "ready", host: ctx.host, features: ["sessions", "providers", "background"]}
+    do: %{kind: "ready", host: ctx.host, features: ["sessions", "providers", "background", "folders", "approvals"]}
 
-  defp dispatch(ctx, %{"kind" => "sessions"}),
-    do: %{kind: "sessions", host: ctx.host, sessions: Sessions.list(ctx)}
+  defp dispatch(ctx, %{"kind" => "sessions"}) do
+    names = folder_names(ctx)
+
+    sessions =
+      for x <- Sessions.list(ctx) do
+        x |> Map.drop([:folder, :waiting]) |> maybe(:folder, names[x[:folder]]) |> maybe(:waiting, x[:waiting] || nil)
+      end
+
+    %{kind: "sessions", host: ctx.host, sessions: sessions}
+  end
+
+  # The phone sees each folder's name and where it is, written from your home folder.
+  defp dispatch(ctx, %{"kind" => "folders"}) do
+    home = System.user_home!()
+
+    folders =
+      for f <- TinyAxe.Store.folders(ctx.store) do
+        %{id: f.id, name: f.name, path: String.replace_prefix(f.path, home, "~")}
+      end
+
+    %{kind: "folders", folders: folders}
+  end
+
+  defp dispatch(ctx, %{"kind" => "approve", "thread" => thread, "call" => call, "allow" => allow})
+       when is_binary(call) and is_boolean(allow) do
+    with pid when is_pid(pid) <- Sessions.find(ctx, thread),
+         :ok <- safe(fn -> Session.answer(pid, call, allow) end) do
+      %{kind: "approved", thread: thread, call: call}
+    else
+      {:error, message} -> error(message)
+      _ -> error(Sessions.expired())
+    end
+  end
 
   defp dispatch(ctx, %{"kind" => "session", "thread" => thread}) do
     with pid when is_pid(pid) <- Sessions.find(ctx, thread),
          s when is_map(s) <- safe(fn -> Session.view(pid) end) do
       %{kind: "session", thread: thread, provider: s.provider, turns: s.turns, state: s.state}
+      |> maybe(:folder, folder_names(ctx)[s[:folder]])
+      |> maybe(:approval, s[:approval])
       |> maybe(:pending, s.pending)
       |> maybe(:partial, if(s.partial != "", do: s.partial))
       |> maybe(:error, s.error)
@@ -95,7 +128,7 @@ defmodule TinyAxe.Router do
     end
   end
 
-  defp dispatch(_ctx, %{"kind" => kind}) when kind in ~w(session stop),
+  defp dispatch(_ctx, %{"kind" => kind}) when kind in ~w(session stop approve),
     do: error(Sessions.expired())
 
   defp dispatch(_ctx, _body), do: error("Update the Tiny Axe bridge on this computer.")
@@ -111,6 +144,8 @@ defmodule TinyAxe.Router do
         error(Session.failed())
     end
   end
+
+  defp folder_names(ctx), do: Map.new(TinyAxe.Store.folders(ctx.store), &{&1.id, &1.name})
 
   defp safe(fun) do
     fun.()

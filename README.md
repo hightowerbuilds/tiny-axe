@@ -101,6 +101,8 @@ so the phone reconnects on its own.
 | `npm run bridge` | Starts the bridge. Phones that signed in before reconnect. |
 | `npm run bridge -- --show-code` | Prints the code again, to sign in another phone or after the computer's address changed. |
 | `npm run bridge -- --new-code` | Makes a new key, which signs out every phone. |
+| `npm run bridge -- --allow ~/code/project` | Lets phones start sessions in that project folder. |
+| `npm run bridge -- --remove ~/code/project` | Takes a folder off the list. `--folders` shows the list. |
 
 **Several computers.** Sign in to each one the same way. Settings lists them
 under **computers**; tap **use** to switch, or tap the status line at the top.
@@ -120,7 +122,15 @@ Requests and replies travel in TweetNaCl secret boxes over local HTTP, with
 timestamps and nonces against replays. The phone stores codes in the iPhone
 Keychain. Addresses, timing and message lengths remain visible on the network.
 
-Sending passes the reviewed text to the computer. The bridge runs the agent in
+**Project folders.** Agents only chat until you allow a folder on the
+computer. Then **+ new** asks where the agent should work. In a folder, Claude
+Code reads and searches on its own, but every edit, command and web fetch
+waits for **allow** or **deny** on the phone, and the session shows under
+**needs you** until you answer. Each answer is logged in the bridge's database.
+Codex and Antigravity can read a folder but not change it. Approving needs
+Node.js on the computer.
+
+For plain chat, sending passes the reviewed text to the computer. The bridge runs the agent in
 `~/.tiny-axe/scratch`: Claude Code with tools and customizations disabled,
 Codex in its read-only sandbox, and Antigravity headless in its sandbox, as a
 background job: the phone gets an answer right away and checks on the job

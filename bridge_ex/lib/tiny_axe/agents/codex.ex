@@ -1,8 +1,8 @@
 defmodule TinyAxe.Agents.Codex do
   @moduledoc """
   Codex through the official `codex` CLI, signed in to your own ChatGPT plan (or an API key).
-  Chat runs `codex exec` in a read-only sandbox, so it can look but not change anything, and
-  `codex exec` turns down any request for approval on its own. The prompt goes in on stdin.
+  It runs `codex exec` in a read-only sandbox, so in a project folder it can read the project
+  but not change it, and `codex exec` turns down any request for approval on its own. The prompt goes in on stdin.
 
   Codex reports each message when it is complete rather than word by word, so the phone sees
   the reply grow a message at a time. Its final answer is the messages marked `final_answer`.
@@ -15,8 +15,9 @@ defmodule TinyAxe.Agents.Codex do
   def args(cli), do: ["exec", "resume", "--json", "--skip-git-repo-check", cli, "-"]
 
   @impl true
-  def run(prompt, cli, session) do
-    Runner.run(%{exe: Runner.find("codex"), args: args(cli), input: prompt, handle: &handle/2, finish: &finish/2}, session)
+  def run(prompt, cli, session, opts \\ %{}) do
+    Runner.run(%{exe: Runner.find("codex"), args: args(cli), input: prompt, cd: opts[:folder],
+      handle: &handle/2, finish: &finish/2}, session)
   end
 
   def handle(%{"type" => "thread.started", "thread_id" => id}, _memory) when is_binary(id), do: {:set, :thread, id}

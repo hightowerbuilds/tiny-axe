@@ -4,6 +4,10 @@ defmodule TinyAxe.CLI do
   `npm run bridge` did. Flags: `--show-code` prints the code again, `--new-code` makes a new
   key and signs out every phone.
 
+  Project folders, which only this computer can choose: `--allow <folder>` lets phones start
+  sessions there, `--remove <folder>` stops that, and `--folders` lists them. These update
+  the saved list and exit; a bridge that is already running sees the change at once.
+
   Environment: `TINY_AXE_HOST`, `TINY_AXE_PORT` (default 8787), `TINY_AXE_NAME`,
   `TINY_AXE_HOME` (default `~/.tiny-axe`) and `TINY_AXE_FAKE=1`, which swaps in stand-in
   agents for the phone tests.
@@ -14,6 +18,10 @@ defmodule TinyAxe.CLI do
   @preferred ~w(en0 en1 wlan0 wlp2s0 eth0 enp0s31f6)
 
   def main(args) do
+    if Enum.any?(args, &(&1 in ~w(--allow --remove --folders))), do: folders(args), else: serve(args)
+  end
+
+  defp serve(args) do
     ip = System.get_env("TINY_AXE_HOST") || local_ip()
 
     unless ip && Protocol.local_address?(ip) do
@@ -78,9 +86,71 @@ defmodule TinyAxe.CLI do
         if "--show-code" in args, do: show(pairing)
     end
 
+    show_folders(Bridge.ctx(TinyAxe.Main).store)
     IO.puts("Press Ctrl+C to stop.")
     Process.sleep(:infinity)
   end
+
+  defp folders(args) do
+    {:ok, store} = TinyAxe.Store.start_link(name: TinyAxe.FolderStore, path: Path.join(Identity.home(), "bridge.db"))
+
+    Enum.chunk_every(args, 2, 1)
+    |> Enum.each(fn
+      ["--allow", dir] -> allow(store, dir)
+      ["--remove", dir] -> remove(store, dir)
+      _ -> :ok
+    end)
+
+    if List.last(args) in ~w(--allow --remove), do: IO.puts(:stderr, "Name a folder after #{List.last(args)}.")
+    show_folders(store)
+    GenServer.stop(store)
+  end
+
+  defp allow(store, dir) do
+    path = real(Path.expand(dir))
+
+    cond do
+      path == nil ->
+        IO.puts(:stderr, "#{dir} isn’t a folder on this computer.")
+
+      # A whole home folder or disk is too much to hand an agent.
+      path in ["/", System.user_home!()] ->
+        IO.puts(:stderr, "Choose a project folder, not #{tilde(path)} as a whole.")
+
+      true ->
+        TinyAxe.Store.add_folder(store, path)
+        IO.puts("Phones can now start sessions in #{tilde(path)}. Edits and commands there need your OK on the phone.")
+    end
+  end
+
+  defp remove(store, dir) do
+    path = real(Path.expand(dir)) || Path.expand(dir)
+
+    if TinyAxe.Store.remove_folder(store, path),
+      do: IO.puts("Phones can no longer start sessions in #{tilde(path)}."),
+      else: IO.puts(:stderr, "#{tilde(path)} wasn’t on the list.")
+  end
+
+  defp show_folders(store) do
+    case TinyAxe.Store.folders(store) do
+      [] ->
+        IO.puts("No project folders yet, so agents only chat. To let them work in one: npm run bridge -- --allow ~/code/project")
+
+      list ->
+        IO.puts("Project folders phones can work in:")
+        Enum.each(list, &IO.puts("  #{tilde(&1.path)}"))
+    end
+  end
+
+  # The folder's real location with links resolved, the way agents report their paths.
+  defp real(path) do
+    case File.dir?(path) && System.cmd("pwd", ["-P"], cd: path) do
+      {out, 0} -> String.trim(out)
+      _ -> nil
+    end
+  end
+
+  defp tilde(path), do: String.replace_prefix(path, System.user_home!(), "~")
 
   defp show(pairing) do
     IO.puts(qr(pairing))

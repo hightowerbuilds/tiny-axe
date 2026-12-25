@@ -45,8 +45,9 @@ TinyAxe.Bridge  (Supervisor, :rest_for_one)
   started through `/bin/sh` so the prompt arrives on stdin from a private temporary file
   (`0600`) and never on the command line. stderr is discarded so CLI internals never reach the
   phone. The task watches its session; if the session goes away, the CLI is killed.
-- **The working folder** is `~/.tiny-axe/scratch` today, fixed so a CLI's own session can be
-  resumed after a restart. Agent access (below) replaces it with folders you choose.
+- **The working folder** is `~/.tiny-axe/scratch` for plain chat, fixed so a CLI's own session
+  can be resumed after a restart. A session started in a project folder (agent access, below)
+  runs there instead, and keeps that folder for every later message.
 - **Restarts.** At boot the bridge starts a process for every saved session. A session that was
   working when the bridge stopped comes back as **needs you** with "The bridge stopped while
   this agent was working. Send your message again."
@@ -125,14 +126,27 @@ and Google directly (a Secretary task).
 One route, `POST /v1/chat`. The body is `hex(nonce) ‖ hex(secretbox(json))` under the
 computer's key, with `{type: "request", time, body}` inside. The reply is sealed the same way
 and names the request's nonce. Requests: `ping`, `chat`, `sessions`, `session`, `stop`,
-`providers`. The phone checks a working session every second; `session` carries `partial`
-while the agent writes. `ready.features` lists what the bridge supports
-(`sessions`, `providers`, `background`).
+`providers`, `folders`, `approve`. The phone checks a working session every second; `session`
+carries `partial` while the agent writes and `approval` while it waits for you.
+`ready.features` lists what the bridge supports (`sessions`, `providers`, `background`,
+`folders`, `approvals`).
 
-### Version 2: events and approvals
+Agent access rides on this version for now:
 
-Agent access needs more than text: the agent proposes a tool call, the phone approves or
-denies it, the agent continues. Version 2 adds that without a second route or a socket, so
+- **`folders`** returns `{id, name, path}` for each allowed folder, with the path written from
+  your home folder (`~/code/app`).
+- **`chat {folder}`** starts a session in that folder. Later messages leave it out; the session
+  keeps its folder, and the bridge checks it is still allowed and still there every time.
+- **`session`** adds `folder` (its name) and `approval: {call, tool, summary, detail}`, the first
+  tool call waiting for you. `sessions` marks those sessions `waiting`, and the phone files them
+  under **needs you**.
+- **`approve {thread, call, allow}`** answers it. The answer and the call's one-line summary go
+  in the `audit` table.
+
+### Version 2: events
+
+Version 1 polls once a second and resends the whole history. Version 2 replaces the polling
+with an event log, without a second route or a socket, so
 every message keeps the same sealing, 90-second window and replay check, and a future relay
 only ever has to pass sealed POSTs back and forth.
 
@@ -142,10 +156,8 @@ only ever has to pass sealed POSTs back and forth.
 - **`events {thread, after}`** returns every event after that number, waiting up to 20 seconds
   for one to arrive (a long poll). Replies arrive as they happen instead of once a second, and
   the phone only downloads what is new, not the whole history each time.
-- **`approve {thread, call, allow}`** answers a waiting tool call. The agent's process is
-  blocked until it arrives; if nobody answers in 10 minutes the call is denied.
-- **Version check.** A bridge that speaks version 2 adds `events` and `approvals` to
-  `ready.features`. A phone that doesn't see them stays on version 1, and an older phone never
+- **`approve`** stays as it is in version 1.
+- **Version check.** A bridge that speaks version 2 adds `events` to `ready.features`. A phone that doesn't see them stays on version 1, and an older phone never
   asks for them, so either side can update first.
 
 Each long poll is a fresh request with a new nonce and a new timestamp, so the replay check is
@@ -153,19 +165,43 @@ unchanged.
 
 ### How each agent asks for approval
 
-| Agent | Mechanism (to verify when built) |
+| Agent | Mechanism |
 | --- | --- |
-| Claude | `--permission-prompts host` with `--permission-prompt-tool` pointing at a tiny MCP server the bridge provides. Claude asks it before each tool call; the bridge turns that into a `tool` event and answers with the phone's choice. |
+| Claude (built) | See below. |
 | Google (`agy`) | `agy acp`: ACP is JSON-RPC over stdio, and its permission requests map straight to `tool` events. This is also the interface Section 6 names. |
-| Codex | `codex exec` can't ask anyone, so chat runs read-only. For approvals, use the `codex app-server` (experimental), or else limit Codex to a sandboxed folder with approvals turned off. |
+| Codex | `codex exec` can't ask anyone, so it runs read-only, in a project folder too. For approvals, use the `codex app-server` (experimental), or else limit Codex to a sandboxed folder with approvals turned off. |
+
+**Claude, as built.** In a project folder the bridge runs
+`claude -p --restricted --tools Bash,Read,Edit,Write,NotebookEdit,Glob,Grep,WebSearch,WebFetch
+--strict-mcp-config --mcp-config <file> --permission-mode default --permission-prompts host
+--permission-prompt-tool mcp__tinyaxe__approve`, in that folder.
+
+- `--restricted` confines file tools to the folder, ignores your own Claude settings files (so
+  nothing pre-approves a tool), refuses bypass modes, and drops Bash unless `--tools` names it,
+  which is why the list is spelled out.
+- The only MCP server is `bridge_ex/priv/approve-mcp.mjs`, run with Node. Claude calls its
+  `approve` tool before each edit, command or fetch; reading and searching inside the folder
+  need no approval.
+- The tool connects to a Unix socket the bridge opened for this one run (in a `0700` folder,
+  the socket `0600`), proves itself with a random token, and waits. The session shows the
+  call on the phone and sends back the answer, and the tool returns `allow` or `deny` to Claude.
+- A call nobody answers is denied after 10 minutes (`MCP_TOOL_TIMEOUT` is 11), and stopping the
+  session denies it at once. Checked with real Claude: an allowed write made the file, an
+  allowed `git status` ran, a denied `rm` left the file, and Claude said it was denied.
 
 ## Agent access
 
+Built for Claude; Codex and Gemini read the folder but can't change it yet.
+
 You choose which project folders the phone may use on each computer, from the computer's own
-terminal (`npm run bridge -- --allow ~/code/tiny-axe`), never from the phone. A session is
-started in one of those folders with the agent's tools on. Edits and commands wait for your
-approval on the phone (Face ID). You can turn approval off per folder. Each approved call is
-written to the audit table.
+terminal, never from the phone: `npm run bridge -- --allow ~/code/tiny-axe`, `--remove` and
+`--folders`. These edit the saved list and exit, so they work while a bridge is running. A
+whole disk or home folder is refused, and links are resolved to the real folder.
+
+When starting a session the phone asks where the agent should work: **just chat** or one of
+the folders. Edits and commands wait for **allow** or **deny** on the phone, and each answer is
+written to the `audit` table. Still to come: Face ID before allowing (needs a new app build),
+turning approval off per folder, and approvals for Codex and Gemini.
 
 ## Several computers (built)
 
@@ -217,5 +253,4 @@ It isn't needed while both are on the same phone.
 - Ask OpenAI and Google whether a personal phone front end for their CLIs on a consumer plan
   is fine (Secretary task).
 - Windows: the `/bin/sh` launcher becomes a small helper or `cmd /c` with stdin from the file.
-- How long a waiting approval should hold an agent before denying it (proposed: 10 minutes).
 - Whether Anchors should also carry ignored files such as `.env`. Proposed: never.

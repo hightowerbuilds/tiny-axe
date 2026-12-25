@@ -22,7 +22,9 @@ defmodule TinyAxe.Session do
 
   def info(pid), do: GenServer.call(pid, :info)
   def view(pid), do: GenServer.call(pid, :view)
-  def start_job(pid, text, waiter), do: GenServer.call(pid, {:start, text, waiter})
+  def start_job(pid, text, waiter, folder \\ nil), do: GenServer.call(pid, {:start, text, waiter, folder})
+  @doc "Answers the agent's waiting tool call. Returns `:ok` or `{:error, message}`."
+  def answer(pid, call, allow), do: GenServer.call(pid, {:answer, call, allow})
   def stop_job(pid), do: GenServer.call(pid, :stop)
   def delete(pid), do: GenServer.call(pid, :delete)
 
@@ -56,7 +58,10 @@ defmodule TinyAxe.Session do
   # The reply written so far rides along while the agent works. It is kept in memory only:
   # the saved turn is the finished answer.
   def handle_call(:view, _from, s) do
-    shown = Map.put(s.session, :partial, s.job && s.job.partial)
+    shown =
+      s.session
+      |> Map.put(:partial, s.job && s.job.partial)
+      |> Map.put(:approval, s.job && List.first(s.job.approvals) |> shown_approval())
 
     s =
       if shown.state in ["done", "failed"],
@@ -66,17 +71,34 @@ defmodule TinyAxe.Session do
     {:reply, shown, s}
   end
 
-  def handle_call({:start, _text, _waiter}, _from, %{job: job} = s) when job != nil,
+  def handle_call({:start, _text, _waiter, _folder}, _from, %{job: job} = s) when job != nil,
     do: {:reply, {:error, "This session is still working."}, s}
 
-  def handle_call({:start, text, waiter}, _from, s) do
+  def handle_call({:start, text, waiter, folder}, _from, s) do
     me = self()
     %{agents: agents, tasks: tasks} = s.ctx
     agent = Map.fetch!(agents, s.session.provider)
     cli = s.session.cli
-    task = Task.Supervisor.async_nolink(tasks, fn -> TinyAxe.Agent.run(agent, text, cli, me) end)
-    s = %{s | job: %{task: task, os_pid: nil, text: text, waiter: waiter, partial: nil}}
+    task = Task.Supervisor.async_nolink(tasks, fn -> TinyAxe.Agent.run(agent, text, cli, me, %{folder: folder}) end)
+    s = %{s | job: %{task: task, os_pid: nil, text: text, waiter: waiter, partial: nil, folder: folder, approvals: []}}
     {:reply, :ok, change(s, %{state: "working", pending: text, error: nil, updated: now()})}
+  end
+
+  def handle_call({:answer, call, allow}, _from, s) do
+    case s.job && Enum.find(s.job.approvals, &(&1.id == call)) do
+      nil ->
+        {:reply, {:error, "That request was already answered."}, s}
+
+      request ->
+        send(request.reply, {:approval_answer, request.id, allow == true, if(allow != true, do: "Denied on the phone.")})
+
+        Store.audit(s.ctx.store, %{session: s.session.id, folder: s.job.folder, tool: request.tool,
+          summary: request.summary, allowed: allow == true})
+
+        s = %{s | job: %{s.job | approvals: List.delete(s.job.approvals, request)}}
+        publish(s)
+        {:reply, :ok, s}
+    end
   end
 
   def handle_call(:stop, _from, %{job: nil} = s), do: {:reply, :ok, s}
@@ -100,6 +122,14 @@ defmodule TinyAxe.Session do
 
   def handle_info({:agent_partial, pid, text}, %{job: %{task: %{pid: pid}} = job} = s) when is_binary(text),
     do: {:noreply, %{s | job: %{job | partial: text}}}
+
+  # The agent wants to use a tool and waits until the phone answers.
+  def handle_info({:agent_approval, pid, request}, %{job: %{task: %{pid: pid}} = job} = s) do
+    request = Map.merge(request, TinyAxe.Agents.Approvals.describe(request.tool, request.input, job.folder))
+    s = %{s | job: %{job | approvals: job.approvals ++ [request]}}
+    publish(s)
+    {:noreply, s}
+  end
 
   def handle_info({ref, result}, %{job: %{task: %{ref: ref}}} = s) do
     Process.demonitor(ref, [:flush])
@@ -178,9 +208,13 @@ defmodule TinyAxe.Session do
     Registry.update_value(s.ctx.registry, x.id, fn _ ->
       # `order` breaks ties between changes in the same millisecond.
       %{title: x.title, provider: x.provider, updated: x.updated, turns: length(x.turns), state: x.state,
+        folder: Map.get(x, :folder), waiting: s.job != nil and s.job.approvals != [],
         order: {x.updated, System.unique_integer([:monotonic])}}
     end)
   end
+
+  defp shown_approval(nil), do: nil
+  defp shown_approval(r), do: %{call: r.id, tool: r.tool, summary: r.summary, detail: r.detail}
 
   defp now, do: System.system_time(:millisecond)
 end
