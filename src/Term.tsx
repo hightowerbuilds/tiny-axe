@@ -1,9 +1,8 @@
 // Small terminal-style pieces shared by every screen.
 import React, { useEffect, useState } from 'react';
-import { AccessibilityInfo, Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
+import { Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 import { colors as c, fonts as f, stateLook } from './theme';
 import type { SessionState } from './protocol';
-import { asciiWord } from './ridges';
 
 const SPIN = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'];
 
@@ -50,39 +49,22 @@ export function Button({ label, onPress, tone = 'plain', disabled, accessibility
   );
 }
 
-function useClock(running: boolean, fps: number) {
-  const [t, setT] = useState(0);
-  const [still, setStill] = useState(false);
-  useEffect(() => {
-    let alive = true;
-    void AccessibilityInfo.isReduceMotionEnabled().then(v => { if (alive) setStill(v); }).catch(() => undefined);
-    return () => { alive = false; };
-  }, []);
-  useEffect(() => {
-    if (!running || still) return;
-    const start = Date.now();
-    const timer = setInterval(() => setT((Date.now() - start) / 1000), 1000 / fps);
-    return () => clearInterval(timer);
-  }, [running, still, fps]);
-  return t;
-}
-
-// A button whose word is drawn in big block letters made of animated ASCII ridges.
-export function AsciiButton({ word, onPress, motion, tone = 'plain', disabled, busy, accessibilityLabel, size = 11 }: {
-  word: string; size?: number; onPress: () => void; motion: 'rise' | 'sink'; tone?: 'accent' | 'plain';
-  disabled?: boolean; busy?: boolean; accessibilityLabel?: string;
+// A word button for the message box. It fills with its color and shrinks a little while pressed,
+// and buzzes as soon as a finger lands on it.
+export function KeyButton({ label, onPress, tone = 'plain', disabled, busy, accessibilityLabel, onTouch, small }: {
+  label: string; onPress: () => void; tone?: 'accent' | 'plain'; disabled?: boolean; busy?: boolean;
+  accessibilityLabel?: string; onTouch?: () => void; small?: boolean;
 }) {
-  const live = !disabled || !!busy;
-  const t = useClock(live, busy ? 20 : 11) * (busy ? 2.4 : 1);
-  const color = disabled && !busy ? c.faint : tone === 'accent' ? c.orange : c.soft;
+  const color = disabled && !busy ? c.faint : tone === 'accent' ? c.orange : c.text;
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={accessibilityLabel ?? word}
-      accessibilityState={{ disabled: !!disabled, busy: !!busy }} disabled={disabled} onPress={onPress} hitSlop={8}
-      style={({ pressed }) => [s.ascii, pressed && { backgroundColor: c.raised }]}>
-      <View accessible={false} importantForAccessibility="no-hide-descendants">
-        {asciiWord(word, t, live ? motion : 'rest').map((row, i) =>
-          <Text key={i} style={[s.letters, { color, fontSize: size, lineHeight: size, letterSpacing: size * 0.22 }]}>{row}</Text>)}
-      </View>
+    <Pressable accessibilityRole="button" accessibilityLabel={accessibilityLabel ?? label}
+      accessibilityState={{ disabled: !!disabled, busy: !!busy }} disabled={disabled || busy} hitSlop={8}
+      onPressIn={onTouch} onPress={onPress}
+      style={({ pressed }) => [s.key, small && s.keySmall,
+        { borderColor: disabled && !busy ? c.line : tone === 'accent' ? c.orange : c.muted },
+        pressed && { backgroundColor: tone === 'accent' ? c.orange : c.text, transform: [{ scale: 0.94 }] }]}>
+      {({ pressed }) => <Text style={[s.keyText, small && s.keyTextSmall,
+        { color: pressed ? c.onOrange : color }]}>{busy ? label + '…' : label}</Text>}
     </Pressable>
   );
 }
@@ -103,9 +85,11 @@ const s = StyleSheet.create({
   ruleText: { fontFamily: f.medium, fontSize: 12, color: c.muted, letterSpacing: 0.4 },
   button: { borderWidth: 1, borderRadius: 6, minHeight: 44, paddingHorizontal: 14, alignItems: 'center', justifyContent: 'center' },
   buttonText: { fontFamily: f.strong, fontSize: 14 },
-  ascii: { borderRadius: 6, paddingHorizontal: 6, paddingVertical: 4, alignItems: 'center', justifyContent: 'center',
-    minHeight: 44 },
-  letters: { fontFamily: f.strong },
+  key: { borderWidth: 1, borderRadius: 8, minHeight: 46, minWidth: 92, paddingHorizontal: 18,
+    alignItems: 'center', justifyContent: 'center' },
+  keySmall: { minHeight: 38, minWidth: 64, paddingHorizontal: 12 },
+  keyText: { fontFamily: f.strong, fontSize: 16, letterSpacing: 0.5 },
+  keyTextSmall: { fontSize: 14 },
   code: { flexDirection: 'row', backgroundColor: c.frame, borderWidth: 1, borderColor: c.line, borderRadius: 6, padding: 12 },
   prompt: { fontFamily: f.strong, fontSize: 13, color: c.orange },
   codeText: { flex: 1, fontFamily: f.regular, fontSize: 13, lineHeight: 19, color: c.text },

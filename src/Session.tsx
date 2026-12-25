@@ -8,7 +8,7 @@ import Thinking from './Thinking';
 import { colors as c, fonts as f, vibrate, type Feedback } from './theme';
 import { MAX_PROMPT, type SessionState, type Turn } from './protocol';
 import { providerColor, providerName, type Ask, type OpenSession } from './sessions';
-import { AsciiButton, Button, Rule, Spinner, StateGlyph } from './Term';
+import { Button, KeyButton, Rule, Spinner, StateGlyph } from './Term';
 
 type Props = {
   ask: Ask;
@@ -92,7 +92,6 @@ export default function Session({ ask, session, haptics, onBack }: Props) {
     lastPrompt.current = text;
     clearHints();
     setSending(true);
-    feedback('press');
     Keyboard.dismiss();
     try {
       const reply = await ask({ kind: 'chat', text, thread: thread.current, provider: session.provider, background: true });
@@ -177,11 +176,11 @@ export default function Session({ ask, session, haptics, onBack }: Props) {
           placeholderTextColor={c.faint} selectionColor={c.orange} keyboardAppearance="dark"
           accessibilityLabel={'Message ' + agent} style={[s.input, writing && s.inputOpen]} />
         <View style={[s.actions, writing && s.actionsOpen]}>
-          {writing && <AsciiButton word="done" motion="sink" size={9} accessibilityLabel="Hide keyboard"
-            onPress={() => Keyboard.dismiss()} />}
+          {writing && <KeyButton label="done" accessibilityLabel="Hide keyboard"
+            onTouch={() => feedback('press')} onPress={() => Keyboard.dismiss()} />}
           {draft.length > MAX_PROMPT && <Text style={s.over}>{draft.length.toLocaleString()} / 12,000</Text>}
-          <AsciiButton word="send" motion="rise" tone="accent" size={writing ? 9 : 7} accessibilityLabel="Send"
-            disabled={!canSend} busy={sending} onPress={() => void send()} />
+          <KeyButton label="send" tone="accent" small={!writing} accessibilityLabel="Send"
+            disabled={!canSend} busy={sending} onTouch={() => feedback('press')} onPress={() => void send()} />
         </View>
       </View>
     </KeyboardAvoidingView>
