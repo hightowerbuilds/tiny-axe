@@ -81,6 +81,7 @@ defmodule TinyAxe.CLI do
     # An address chosen by hand stays.
     look = if System.get_env("TINY_AXE_HOST"), do: nil, else: &local_ip/0
     {:ok, _} = Bridge.watch(TinyAxe.Main, address: ip, port: port, local: &TinyAxe.Network.local_name/0, look: look, moved: started)
+    if command = TinyAxe.Awake.command(), do: {:ok, _} = Bridge.stay_awake(TinyAxe.Main, command)
     if url = TinyAxe.Relay.url(), do: {:ok, _} = Bridge.reach_out(TinyAxe.Main, url)
     IO.puts("Tiny Axe bridge on #{name} (#{ip}:#{port})")
 

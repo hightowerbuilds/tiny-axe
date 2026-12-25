@@ -52,6 +52,9 @@ defmodule TinyAxe.Bridge do
   @doc "Connects this bridge to the relay at `url`, so phones reach it away from home (`TinyAxe.Relay`)."
   def reach_out(name, url), do: Supervisor.start_child(name, {TinyAxe.Relay, bridge: name, url: url})
 
+  @doc "Offers keeping this computer awake, with the command that does it (`TinyAxe.Awake`)."
+  def stay_awake(name, command), do: Supervisor.start_child(name, {TinyAxe.Awake, bridge: name, command: command})
+
   @doc "Moves the listener to another address. Everything else keeps running."
   def listen(name, address, port) do
     {:ok, ip} = address |> String.to_charlist() |> :inet.parse_ipv4strict_address()

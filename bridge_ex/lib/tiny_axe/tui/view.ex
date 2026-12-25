@@ -75,7 +75,8 @@ defmodule TinyAxe.TUI.View do
         %{bridge: nil} -> []
         %{tab: :activity} -> [{"↑", "", :up}, {"↓", "session", :down}]
         %{tab: :phone} -> [{"c", "copy code", "c"}, {"n", "new code", "n"}] ++
-          if(m.relay, do: [{"w", "away from home: #{if m.relay["on"], do: "on", else: "off"}", "w"}], else: [])
+          if(m.relay, do: [{"w", "away from home: #{if m.relay["on"], do: "on", else: "off"}", "w"}], else: []) ++
+          if(m.awake == nil, do: [], else: [{"k", "keep awake: #{if m.awake, do: "on", else: "off"}", "k"}])
         %{tab: :agents} -> [{"↑", "", :up}, {"↓", "agent", :down}, {"enter", "connect", :enter}]
         %{tab: :folders, place: nil} -> [{"a", "add", "a"}, {"enter", "switch access", :enter}, {"s", "start here", "s"}, {"d", "remove", "d"}]
         %{tab: :folders} -> [{"enter", "open", :enter}, {"←", "up", :left}, {"s", "start here", "s"}, {"f", "add, full access", "f"}, {"o", "add, ask first", "o"}, {"esc", "cancel", :esc}]
@@ -282,7 +283,8 @@ defmodule TinyAxe.TUI.View do
         _ -> {"○", :faint, "off"}
       end
 
-    phones(%{m | relay: nil}, w) ++ [[], label("away from home", w), on([{" #{mark} ", color}, {say, :text}], press("w"))]
+    phones(%{m | relay: nil}, w) ++ [[], label("away from home", w), on([{" #{mark} ", color}, {say, :text}], press("w"))] ++
+      if(m.awake == nil, do: [], else: [on([{if(m.awake, do: " ● ", else: " ○ "), if(m.awake, do: :green, else: :faint)}, {if(m.awake, do: "stays awake while plugged in", else: "may fall asleep"), :text}], press("k"))])
   end
 
   defp phones(%{phones: []} = m, w), do: [label("phones", w), [{spin(m), :amber}, {" Waiting for a phone…", :muted}]]

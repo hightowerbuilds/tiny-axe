@@ -178,12 +178,19 @@ defmodule TinyAxe.Router do
       audit: TinyAxe.Store.recent_audit(ctx.store, 30)}
     |> maybe(:session, if(is_pid(pid), do: activity(ctx, safe(fn -> Session.peek(pid) end))))
     |> maybe(:relay, with(%{} = relay <- TinyAxe.Relay.about(ctx.name), do: Map.take(relay, [:on, :state])))
+    |> maybe(:awake, TinyAxe.Awake.on?(ctx.name))
   end
 
   # Whether phones can reach this computer away from home.
   defp dispatch(ctx, %{"kind" => "relay", "on" => on}) when is_boolean(on) do
     if TinyAxe.Relay.turn(ctx.name, on) == :ok,
       do: %{kind: "relay", on: on}, else: error("This bridge has no relay.")
+  end
+
+  # Whether this computer stays awake while it is plugged in.
+  defp dispatch(ctx, %{"kind" => "awake", "on" => on}) when is_boolean(on) do
+    if TinyAxe.Awake.turn(ctx.name, on) == :ok,
+      do: %{kind: "awake", on: on}, else: error("This computer can’t be kept awake from here.")
   end
 
   # Looking for a project folder on this computer, and opening one for agents. `ask: false` is

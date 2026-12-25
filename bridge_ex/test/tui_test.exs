@@ -184,6 +184,17 @@ defmodule TinyAxe.TUITest do
     assert {_, [{:ask, :relay, %{on: true}}]} = click(off, "away from home: off", 55, 24)
   end
 
+  test "keeping awake is a switch on the phone screen, shown where it works" do
+    refute screen(up(:phone)) =~ "awake"
+    m = reply(up(:phone), :activity, %{"kind" => "activity", "sessions" => [], "audit" => [], "phones" => [], "relay" => %{"on" => true, "state" => "ready"}, "awake" => false})
+    assert screen(m) =~ "may fall asleep"
+    assert {_, [{:ask, :awake, %{on: true}}]} = click(m, "keep awake: off", 55, 24)
+    on = reply(m, :awake, %{"on" => true})
+    assert on.notice =~ "while it is plugged in"
+    assert screen(%{on | notice: nil}) =~ "stays awake while plugged in"
+    assert {_, [{:ask, :awake, %{on: false}}]} = click(%{on | notice: nil}, "keep awake: on")
+  end
+
   test "clicking folders and agents: the row picks, its switch or command acts" do
     folder = &%{"id" => &1, "name" => &1, "path" => "~/" <> &1, "ask" => &2}
     m = %{up(:folders) | folders: [folder.("app", true), folder.("web", false)]}

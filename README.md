@@ -154,6 +154,8 @@ VPN such as [Tailscale](https://tailscale.com/kb/1015/100.x-addresses), set
 Keep the bridge itself off the public internet. To use it away from home, a small relay in
 `relay/` passes the sealed messages between the phone and the computer without being able to
 read them; see [docs/bridge.md](docs/bridge.md#away-from-home).
+The computer has to be awake: on a Mac, press `k` on the phone screen of `tiny-axe-tui` to keep it
+awake while it is plugged in.
 
 **Security, kept simple.** The code is the password: anyone with it and
 network access can use your agents through that computer, so keep it private.

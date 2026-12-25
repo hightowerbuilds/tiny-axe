@@ -324,6 +324,8 @@ At home the phone talks straight to the bridge. Away, both connect out to a smal
 
 - **The bridge** (`TinyAxe.Relay`) keeps one WebSocket open and reconnects after a lost network or
   a sleep. `w` on the phone screen of the terminal app turns this off and on.
+- **Staying awake** (`TinyAxe.Awake`). A sleeping computer can't be reached. `k` on the same screen
+  keeps a Mac awake while it is plugged in, with macOS's `caffeinate`, for as long as the bridge runs.
 - **The phone** (`src/route.ts`) tries home first, then the computer's name, then the relay. It
   switches in a few seconds when you leave, and checks for home every 30 seconds while away. A
   prompt or an approval is only ever sent once. It learns the relay's address from the bridge, so
