@@ -1,9 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
-import Controls from './Controls';
+import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Thinking from './Thinking';
 import { colors as c, fonts as f, vibrate, type Feedback } from './theme';
-import { useDictation } from './useDictation';
 import { MAX_PROMPT, type SessionState, type Turn } from './protocol';
 import { providerColor, providerName, type Ask, type OpenSession } from './sessions';
 import { Button, Rule, Spinner, StateGlyph } from './Term';
@@ -18,7 +17,7 @@ type Props = {
 const POLL_MS = 2000;
 
 export default function Session({ ask, session, haptics, onBack }: Props) {
-  const { height } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
   const [draft, setDraft] = useState('');
   const [turns, setTurns] = useState<Turn[]>([]);
   // null while an existing session's history is still loading.
@@ -26,27 +25,19 @@ export default function Session({ ask, session, haptics, onBack }: Props) {
   const [pending, setPending] = useState('');
   const [sending, setSending] = useState(false);
   const [error, setError] = useState('');
-  const [takes, setTakes] = useState<string[]>([]);
   const [viewport, setViewport] = useState(410);
   const thread = useRef(session.id);
   const current = useRef(state);
   const alive = useRef(true);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const lastPrompt = useRef('');
-  const beforeTake = useRef<string | null>(null);
-  const transcript = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const list = useRef<React.ComponentRef<typeof ScrollView>>(null);
 
   const feedback = (kind: Feedback) => { if (haptics) vibrate(kind); };
   const report = (message: string) => { setError(message); feedback('error'); };
-  // A soft tap as the mic opens and another as it closes.
-  const voice = useDictation(setDraft, report, () => feedback('mic'));
-  const speaking = voice.phase !== 'idle';
   const working = state === 'working';
   const busy = sending || working || state === null;
-  const canSend = !busy && !speaking && !!draft.trim() && draft.length <= MAX_PROMPT;
-  const canUndo = !busy && !speaking && takes.length > 0;
-  const compact = height < 660;
+  const canSend = !busy && !!draft.trim() && draft.length <= MAX_PROMPT;
   const agent = providerName(session.provider);
 
   function setState(next: SessionState) {
@@ -59,12 +50,6 @@ export default function Session({ ask, session, haptics, onBack }: Props) {
     if (session.id) void load(session.id);
     return () => { alive.current = false; clearTimeout(timer.current); };
   }, []);
-  useEffect(() => {
-    if (speaking || beforeTake.current === null) return;
-    const original = beforeTake.current;
-    beforeTake.current = null;
-    if (draft !== original) setTakes(old => [...old, original]);
-  }, [speaking, draft]);
 
   async function load(id: string) {
     clearTimeout(timer.current);
@@ -92,23 +77,6 @@ export default function Session({ ask, session, haptics, onBack }: Props) {
   function clearHints() {
     setError('');
   }
-  function clearDraft() {
-    clearHints();
-    setDraft('');
-    setTakes([]);
-  }
-  function undo() {
-    if (!canUndo) return;
-    clearHints();
-    feedback('tick');
-    setDraft(takes.at(-1) ?? '');
-    setTakes(old => old.slice(0, -1));
-  }
-  function talk() {
-    clearHints();
-    if (!speaking) beforeTake.current = draft;
-    void voice.toggle(draft);
-  }
   async function send() {
     if (!canSend || sending) return;
     const text = draft.trim();
@@ -130,7 +98,7 @@ export default function Session({ ask, session, haptics, onBack }: Props) {
         setTurns(old => [...old, { prompt: text, answer: reply.text }]);
         feedback('sent');
       } else throw new Error('Your computer did not start the agent.');
-      clearDraft();
+      setDraft('');
     } catch (err) {
       if (alive.current) report(err instanceof Error ? err.message : 'Message failed. Your draft is still here.');
     } finally {
@@ -150,22 +118,14 @@ export default function Session({ ask, session, haptics, onBack }: Props) {
   }
 
   const empty = !turns.length && !pending;
-  const status = voice.phase === 'preparing' ? 'starting mic…'
-    : voice.phase === 'finishing' ? (voice.loading ? 'loading voice model…' : 'transcribing…')
-    : voice.phase === 'listening' ? 'listening…' : '';
-  const hint = voice.phase === 'listening' ? (voice.secondsLeft !== null ? voice.secondsLeft + 's left · ' : '') + 'tap again to stop'
-    : working ? agent.toLowerCase() + ' keeps working if you leave'
-    : speaking ? status : draft ? 'tap send when it reads right' : '';
-  const subtitle = voice.phase === 'finishing' && voice.loading ? 'The first download can take a moment.'
-    : speaking ? 'You can review your words before sending.'
-    : draft ? 'Tap the mic to add more.' : 'Tap the mic to talk to ' + agent + '. Tap again to stop.';
+  const subtitle = 'Type, or tap the keyboard’s mic to dictate. Send when it reads right.';
   const title = session.title || turns[0]?.prompt || pending || 'new session';
   return (
-    <View style={s.flex}>
-      {voice.engine}
+    <KeyboardAvoidingView style={s.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      keyboardVerticalOffset={-insets.bottom}>
       <View style={s.header}>
         <View style={s.bar}>
-          <Pressable accessibilityRole="button" accessibilityLabel="Back to sessions" hitSlop={10} disabled={speaking}
+          <Pressable accessibilityRole="button" accessibilityLabel="Back to sessions" hitSlop={10}
             onPress={() => { feedback('tick'); onBack(); }} style={({ pressed }) => [s.back, pressed && { opacity: 0.6 }]}>
             <Text style={s.backText}>‹ sessions</Text>
           </Pressable>
@@ -182,7 +142,7 @@ export default function Session({ ask, session, haptics, onBack }: Props) {
         {state === null ? <View style={s.hero}><ActivityIndicator color={c.orange} /><Text style={s.sub}>opening session…</Text></View>
         : empty ? <View style={s.hero}>
             {viewport > 75 && <Text style={s.heading}>
-              <Text style={{ color: c.orange }}>❯ </Text>{status || 'what’s on your mind?'}<Cursor />
+              <Text style={{ color: c.orange }}>❯ </Text>what’s on your mind?<Cursor />
             </Text>}
             {viewport > 120 && <Text style={s.sub}>{subtitle}</Text>}
           </View>
@@ -205,24 +165,21 @@ export default function Session({ ask, session, haptics, onBack }: Props) {
           <Text style={s.dismiss}>✕</Text>
         </Pressable>
       </View>}
-      <View style={[s.composer, compact && { minHeight: 46 }, speaking && { borderColor: c.orange }]}>
-        <Text style={[s.caret, speaking && { transform: [{ scale: 1 + voice.level * 0.6 }] }]}>{speaking ? '●' : '❯'}</Text>
-        <ScrollView ref={transcript} style={{ flex: 1, maxHeight: compact ? 80 : 120 }}
-          onContentSizeChange={() => transcript.current?.scrollToEnd({ animated: false })}>
-          <Text testID="draft" style={[s.draft, (!draft || busy) && { color: c.faint }]}>
-            {sending ? 'sending…' : working && !draft ? 'waiting for ' + agent.toLowerCase() + '…' : draft || 'your words will appear here'}
-          </Text>
-        </ScrollView>
-        {!!draft && !busy && !speaking && <Pressable accessibilityRole="button" accessibilityLabel="Clear draft"
-          hitSlop={10} onPress={clearDraft}><Text style={s.dismiss}>✕</Text></Pressable>}
+      <View style={s.composer}>
+        <Text style={s.caret}>❯</Text>
+        <TextInput testID="draft" value={draft} onChangeText={text => { setDraft(text); if (error) setError(''); }}
+          multiline editable={!sending} placeholder={working ? agent.toLowerCase() + ' is working · you can type the next message'
+            : 'message ' + agent.toLowerCase() + '…'}
+          placeholderTextColor={c.faint} selectionColor={c.orange} keyboardAppearance="dark"
+          accessibilityLabel={'Message ' + agent} style={s.input} />
+        <Pressable accessibilityRole="button" accessibilityLabel="Send" disabled={!canSend} onPress={() => void send()}
+          hitSlop={8} style={({ pressed }) => [s.send, !canSend && s.sendOff, pressed && { opacity: 0.75 }]}>
+          {sending ? <ActivityIndicator color={c.onOrange} size="small" />
+            : <Text style={[s.sendText, !canSend && { color: c.faint }]}>↑</Text>}
+        </Pressable>
       </View>
-      {draft.length > MAX_PROMPT && <Text style={[s.noteText, s.over]}>Use undo to get below 12,000 characters.</Text>}
-      <View style={[s.controls, compact && { paddingTop: 2, paddingBottom: 0 }]}>
-        <Controls {...{ busy, canSend, canUndo, compact, talk, undo, send }}
-          preparing={voice.phase === 'preparing' || voice.phase === 'finishing'} recording={voice.phase === 'listening'} />
-        {!!hint && <Text style={s.tip}>{hint}</Text>}
-      </View>
-    </View>
+      {draft.length > MAX_PROMPT && <Text style={[s.noteText, s.over]}>Keep it under 12,000 characters.</Text>}
+    </KeyboardAvoidingView>
   );
 }
 
@@ -256,10 +213,12 @@ const s = StyleSheet.create({
   noteText: { flex: 1, color: c.muted, fontSize: 12, fontFamily: f.medium, lineHeight: 18 },
   over: { marginHorizontal: 18, flex: 0 },
   dismiss: { fontFamily: f.medium, fontSize: 15, color: c.muted, paddingHorizontal: 4 },
-  composer: { borderColor: c.line, borderWidth: 1, backgroundColor: c.frame, minHeight: 58, marginHorizontal: 14,
-    borderRadius: 8, paddingHorizontal: 14, paddingVertical: 8, flexDirection: 'row', alignItems: 'center', gap: 10 },
-  caret: { fontFamily: f.strong, fontSize: 15, color: c.orange, width: 14, textAlign: 'center' },
-  draft: { fontFamily: f.regular, color: c.text, fontSize: 14, lineHeight: 21, paddingVertical: 5 },
-  controls: { alignItems: 'center', paddingTop: 14, paddingBottom: 10, gap: 6 },
-  tip: { fontSize: 12, fontFamily: f.regular, color: c.muted, textAlign: 'center' },
+  composer: { borderColor: c.line, borderWidth: 1, backgroundColor: c.frame, marginHorizontal: 14, marginTop: 6, marginBottom: 10,
+    borderRadius: 8, paddingLeft: 14, paddingRight: 6, paddingVertical: 6, flexDirection: 'row', alignItems: 'flex-end', gap: 10 },
+  caret: { fontFamily: f.strong, fontSize: 15, color: c.orange, width: 14, textAlign: 'center', paddingBottom: 9 },
+  input: { flex: 1, fontFamily: f.regular, color: c.text, fontSize: 15, lineHeight: 21, maxHeight: 140,
+    paddingTop: 8, paddingBottom: 8, outlineWidth: 0 },
+  send: { width: 38, height: 38, borderRadius: 19, backgroundColor: c.orange, alignItems: 'center', justifyContent: 'center' },
+  sendOff: { backgroundColor: c.raised },
+  sendText: { fontFamily: f.strong, fontSize: 18, color: c.onOrange },
 });

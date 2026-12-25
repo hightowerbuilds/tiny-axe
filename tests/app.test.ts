@@ -1,14 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { appendSpeech } from '../src/voice.ts';
 import { decodePair, localAddress } from '../src/protocol.ts';
-
-test('dictation preserves the original draft, including intentional line breaks', () => {
-  assert.equal(appendSpeech('draft', 'new words'), 'draft new words');
-  assert.equal(appendSpeech('draft\n', 'new words'), 'draft\nnew words');
-  assert.equal(appendSpeech('', 'hello'), 'hello');
-  assert.equal(appendSpeech('draft', ''), 'draft');
-});
 
 test('scan accepts just a local address, a port and the per-run pairing key', () => {
   const key = 'a'.repeat(64);

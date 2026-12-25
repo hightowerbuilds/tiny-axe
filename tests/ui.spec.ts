@@ -47,20 +47,12 @@ async function pair(page: Page, code = pairing) {
   await page.getByRole('button', { name: 'Paste pairing code' }).tap();
 }
 
-const sample = process.env.TINY_AXE_TEST_WAV;
-test.use({
-  permissions: ['microphone', 'clipboard-read', 'clipboard-write'],
-  launchOptions: { args: [
-    '--use-fake-device-for-media-stream',
-    ...(sample ? ['--use-file-for-fake-audio-capture=' + sample] : []),
-  ] },
-});
+test.use({ permissions: ['clipboard-read', 'clipboard-write'] });
 
 async function open(page: Page) {
   await page.goto('/');
   await expect(page.getByText('npm run bridge')).toBeVisible({ timeout: 60000 });
   await expect(page.getByText(/demo/i)).toHaveCount(0);
-  await expect(page.locator('input, textarea, [contenteditable=true]')).toHaveCount(0);
   await pair(page);
   await expect(page.getByText('no sessions yet')).toBeVisible();
   await expect(page.getByText('● online')).toBeVisible();
@@ -70,155 +62,81 @@ async function open(page: Page) {
   await expect(page.getByText('what’s on your mind?')).toBeVisible();
 }
 
-async function record(page: Page, duration = 400) {
-  await page.getByLabel('Talk', { exact: true }).tap();
-  const stop = page.getByLabel('Stop', { exact: true });
-  await expect(stop).toBeVisible();
-  await expect(page.getByText(/s left.*tap again to stop/)).toBeVisible();
-  await expect(page.getByLabel('Send', { exact: true })).toBeDisabled();
-  await expect(page.getByRole('textbox')).toHaveCount(0);
-  await page.waitForTimeout(duration);
-  await stop.tap();
+// Type a message the way the keyboard (or its dictation) would, then send it.
+async function say(page: Page, text: string) {
+  const box = page.getByLabel('Message Claude');
+  await box.fill(text);
+  await page.getByLabel('Send', { exact: true }).tap();
 }
 
-// Exercise the real recorder, replacing only the model for short, repeatable takes.
-async function fakeVoice(page: Page) {
-  await page.route('**/voice/transcribe.js', route => route.fulfill({
-    contentType: 'text/javascript',
-    body: `
-      window.addEventListener('message', event => {
-        const { id, data, type } = event.data;
-        if (type === 'audio' && data.length > 80) {
-          window.parent.postMessage({ type: 'text', id, text: 'Take ' + id + '.' }, location.origin);
-        }
-      });
-      window.parent.postMessage({ type: 'ready' }, location.origin);
-    `,
-  }));
-}
+test.describe('sessions', () => {
+  test.beforeEach(async ({ page }) => { await open(page); });
 
-test.describe('voice controls', () => {
-  test.beforeEach(async ({ page }) => {
-    await fakeVoice(page);
-    await open(page);
-  });
-
-  test('review, append, undo and explicitly send a draft without an editor', async ({ page }) => {
-    const draft = page.getByTestId('draft');
+  test('type a message, send it, and pick the session up again later', async ({ page }) => {
+    const box = page.getByLabel('Message Claude');
     const send = page.getByLabel('Send', { exact: true });
-    const undo = page.getByLabel('Undo', { exact: true });
+    await expect(page.getByText(/keyboard’s mic to dictate/)).toBeVisible();
+    await expect(page.getByTestId('mic')).toHaveCount(0);
     await expect(send).toBeDisabled();
-    await expect(undo).toBeDisabled();
-    await record(page);
-    await expect(draft).toHaveText('Take 1.');
-    await draft.tap();
-    await expect(page.getByRole('textbox')).toHaveCount(0);
-    await record(page);
-    await expect(draft).toHaveText('Take 1. Take 2.');
-    await undo.tap();
-    await expect(draft).toHaveText('Take 1.');
+    await box.fill('   ');
+    await expect(send).toBeDisabled();
+    await box.fill('First message');
+    await expect(send).toBeEnabled();
     await send.tap();
-    await expect(page.getByText('Reply to Take 1.')).toBeVisible();
-    await expect(undo).toBeDisabled();
-    await record(page);
-    await expect(draft).toHaveText('Take 3.');
-    await send.tap();
-    await expect(page.getByText('Reply to Take 3.')).toBeVisible();
+    await expect(page.getByText('Reply to First message')).toBeVisible();
+    await expect(box).toHaveValue('');
+    await say(page, 'Second message');
+    await expect(page.getByText('Reply to Second message')).toBeVisible();
     await page.getByLabel('Back to sessions').tap();
     await expect(page.getByText('idle · 1')).toBeVisible();
-    const card = page.getByRole('button', { name: /^Take 1\., Claude, idle/ });
+    const card = page.getByRole('button', { name: /^First message, Claude, idle/ });
     await expect(card).toContainText('2 msgs');
     await card.tap();
-    await expect(page.getByText('Reply to Take 1.')).toBeVisible();
-    await expect(page.getByText('Reply to Take 3.')).toBeVisible();
-  });
-
-  test('one mic button starts and stops recording, with no joystick', async ({ page }) => {
-    await expect(page.getByTestId('joystick')).toHaveCount(0);
-    await expect(page.getByText('Tap the mic to talk to Claude. Tap again to stop.')).toBeVisible();
-    await page.getByTestId('mic').tap();
-    await expect(page.getByLabel('Stop', { exact: true })).toBeVisible();
-    await expect(page.getByLabel('Undo', { exact: true })).toBeDisabled();
-    await page.waitForTimeout(400);
-    await page.getByTestId('mic').tap();
-    await expect(page.getByTestId('draft')).toHaveText('Take 1.');
-    await expect(page.getByLabel('Talk', { exact: true })).toBeVisible();
-    await expect(page.getByText('tap send when it reads right')).toBeVisible();
-    await page.getByLabel('Send', { exact: true }).tap();
-    await expect(page.getByText('Reply to Take 1.')).toBeVisible();
+    await expect(page.getByText('Reply to First message')).toBeVisible();
+    await expect(page.getByText('Reply to Second message')).toBeVisible();
   });
 
   test('an agent keeps working after you leave, then shows as done until viewed', async ({ page }) => {
     let release!: () => void;
     hold = new Promise(resolve => { release = resolve; });
-    await record(page);
-    await page.getByLabel('Send', { exact: true }).tap();
+    await say(page, 'Long job');
     await expect(page.getByText('claude is working…')).toBeVisible();
     await expect(page.getByLabel('Stop agent')).toBeVisible();
+    await expect(page.getByLabel('Send', { exact: true })).toBeDisabled();
     await page.getByLabel('Back to sessions').tap();
     await expect(page.getByText('working · 1')).toBeVisible();
     release();
     await expect(page.getByText('done · 1')).toBeVisible({ timeout: 10000 });
-    await page.getByRole('button', { name: /^Take 1\., Claude, done/ }).tap();
-    await expect(page.getByText('Reply to Take 1.')).toBeVisible();
+    await page.getByRole('button', { name: /^Long job, Claude, done/ }).tap();
+    await expect(page.getByText('Reply to Long job')).toBeVisible();
     await page.getByLabel('Back to sessions').tap();
     await expect(page.getByText('idle · 1')).toBeVisible();
   });
 
   test('stop ends a running agent', async ({ page }) => {
     hold = new Promise(() => undefined);
-    await record(page);
-    await page.getByLabel('Send', { exact: true }).tap();
+    await say(page, 'Never ends');
     await page.getByLabel('Stop agent').tap();
     await expect(page.getByLabel('Stop agent')).toHaveCount(0);
-    await expect(page.getByLabel('Talk', { exact: true })).toBeVisible();
+    await expect(page.getByLabel('Message Claude')).toBeEditable();
   });
 
-  test('a failed transcription keeps earlier speech and the next take can retry', async ({ page }) => {
-    const draft = page.getByTestId('draft');
-    await record(page);
-    await expect(draft).toHaveText('Take 1.');
-    await page.getByLabel('Talk', { exact: true }).tap();
-    await expect(page.getByLabel('Stop', { exact: true })).toBeVisible();
-    await page.frameLocator('iframe').locator('html').evaluate(() => {
-      window.parent.postMessage({ type: 'failed' }, location.origin);
-    });
-    await expect(page.getByText(/Couldn’t load speech/)).toBeVisible();
-    await expect(draft).toHaveText('Take 1.');
-    await expect(page.getByLabel('Talk', { exact: true })).toBeVisible();
-    await record(page);
-    await expect(draft).toHaveText('Take 1. Take 3.');
-  });
-
-  test('denied microphone permission preserves the draft and leaves Talk available', async ({ page }) => {
+  test('settings lists computers and agents, and a small screen keeps the composer in view', async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 568 });
-    await record(page);
-    await expect(page.getByTestId('draft')).toHaveText('Take 1.');
-    await page.evaluate(() => {
-      navigator.mediaDevices.getUserMedia = () => Promise.reject(new DOMException('Denied', 'NotAllowedError'));
-    });
-    await page.getByTestId('mic').tap();
-    await expect(page.getByText(/microphone access/i)).toBeVisible();
-    await expect(page.getByTestId('draft')).toHaveText('Take 1.');
-    await expect(page.getByLabel('Talk', { exact: true })).toBeVisible();
-    await page.getByLabel('Clear draft').tap();
-    await expect(page.getByLabel('Undo', { exact: true })).toBeDisabled();
     await page.getByLabel('Back to sessions').tap();
     await page.getByLabel('Settings', { exact: true }).tap();
     await expect(page.getByText('computers', { exact: true })).toBeVisible();
     await expect(page.getByText(/in use · 127\.0\.0\.1:/)).toBeVisible();
     await expect(page.getByText('Signed in with ChatGPT')).toBeVisible();
-    await expect(page.getByRole('textbox')).toHaveCount(0);
     await page.getByLabel('Sessions', { exact: true }).tap();
     await page.getByRole('button', { name: 'New session' }).tap();
     await page.getByRole('button', { name: 'Codex', exact: true }).tap();
-    await expect(page.getByText('Tap the mic to talk to Codex.', { exact: false })).toBeVisible();
-    await expect(page.getByTestId('mic')).toBeInViewport();
+    await expect(page.getByLabel('Message Codex')).toBeInViewport();
+    await expect(page.getByLabel('Send', { exact: true })).toBeInViewport();
   });
 });
 
 test('signs in to a second computer once and switches between them', async ({ page }) => {
-  await fakeVoice(page);
   await open(page);
   await page.getByLabel('Back to sessions').tap();
   const linux = await startBridge(page, 'Test Linux');
@@ -236,14 +154,3 @@ test('signs in to a second computer once and switches between them', async ({ pa
   await page.getByLabel('Sessions', { exact: true }).tap();
   await expect(page.getByText('▸ Test Mac')).toBeVisible();
 });
-
-if (sample) {
-  test('local Whisper turns the microphone sample into an unsent draft', async ({ page }) => {
-    test.setTimeout(150000);
-    await open(page);
-    await record(page, 10500);
-    await expect(page.getByTestId('draft')).toContainText(/country/i, { timeout: 100000 });
-    await expect(page.getByLabel('Send', { exact: true })).toBeEnabled();
-    await expect(page.getByText(/Reply to/)).toHaveCount(0);
-  });
-}

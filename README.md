@@ -8,8 +8,8 @@ agents from your phone. It works like a small terminal multiplexer: a dark
 and an inbox of sessions grouped by what they need. **needs you** (an agent
 failed), **done** (finished, not yet read), **working** and **idle**. Every
 session runs on one of your own computers (macOS or Linux) through the Tiny
-Axe bridge, and keeps working after you leave it. Dictate a draft, review it,
-then send it. Settings lists the computers this phone is signed in to and
+Axe bridge, and keeps working after you leave it. Type a message, or dictate
+it with the iPhone keyboard's mic, then send it. Settings lists the computers this phone is signed in to and
 which agents are signed in on each.
 
 ## Develop with hot reload
@@ -18,9 +18,8 @@ which agents are signed in on each.
 phone in about a second, and it costs no EAS builds. Open Expo Go signed in to
 the same Expo account and pick the Tiny Axe server under **Development
 servers**, or scan the QR code. Use `npm run dev:tunnel` when the phone isn't on
-the Mac's Wi-Fi. Expo Go uses the Whisper recognizer instead of Apple speech
-recognition and shows the Expo Go icon. Everything else, including pairing,
-matches the installed app.
+the Mac's Wi-Fi. Expo Go shows the Expo Go icon. Everything else, including
+pairing and keyboard dictation, matches the installed app.
 
 ## Preview from an iPhone
 
@@ -53,33 +52,16 @@ the app only. It does not forward the Claude bridge.
 
 | Action | How to use it |
 | --- | --- |
-| Talk | Tap the orange mic, allow microphone access and speak. Tap it again to stop and review the draft. A soft vibration marks the mic turning on and off. Tap the mic again to add more. |
-| Undo | Tap Undo to remove the last take. Tap the × beside the draft to clear all takes. |
-| Send | Tap Send after reviewing the draft. An empty message cannot be sent. |
+| Message | Tap the box at the bottom to open the keyboard and type. To talk instead, tap the mic on the iPhone keyboard; Apple dictation fills in the text, and you can fix it before sending. |
+| Send | Tap the orange ↑. An empty message can't be sent, and the next one waits until the agent finishes. |
 | Scroll | Swipe through the conversation. |
-| Sessions | Tap **+ new**, choose an agent, then talk. Tap **‹ sessions** to return while the agent works. The list groups sessions by state and checks back while any agent is working. Opening a done session marks it idle. Pull down to refresh. |
+| Sessions | Tap **+ new**, choose an agent, then type or dictate. Tap **‹ sessions** to return while the agent works. The list groups sessions by state and checks back while any agent is working. Opening a done session marks it idle. Pull down to refresh. |
 | Stop | Tap **■ stop** in a working session to end that agent's run. Up to three agents work at once. |
 | Settings | Sign in to your computers and switch between them, check which agents are signed in there, copy the command to sign in to one, and turn haptics on or off. |
 
-Tiny Axe has no keyboard or editable text fields. Pairing reads the clipboard
-only when you tap **paste code**.
-
-Expo Go uses [Expo Audio](https://docs.expo.dev/versions/v58.0.0/sdk/audio/) to
-record up to 30 seconds per take. A local [Whisper](https://github.com/openai/whisper)
-recognizer turns the recording into English text after you stop. The first
-take loads about 37 MB of model and runtime files from the preview server.
-Your phone processes the audio and removes the temporary recording after
-reading it. The computer's bridge only receives text you choose to send.
-
-`npm start` and `npm run web` prepare the preview files automatically.
-If you launch Metro directly, run `npm run prepare:voice` first. This downloads
-the [quantized Tiny English model](https://huggingface.co/ggerganov/whisper.cpp)
-and verifies its checksum. Keep the preview server running while using Expo Go.
-
-The iPhone mutes [haptics](https://docs.expo.dev/versions/latest/sdk/haptics/)
-while the microphone records, so Tiny Axe vibrates just before the mic opens
-and again once it has closed. Low Power Mode and the Haptics switch in
-Settings also turn them off.
+Pairing reads the clipboard only when you tap **paste code**. Dictation is the
+keyboard's own, so Tiny Axe never asks for the microphone, and the bridge
+only receives the text you send.
 
 ## Sign in to a computer
 
@@ -181,9 +163,7 @@ npm run bundle:ios
 ```
 
 The Node tests use local loopback and mock replies. The touchscreen tests
-start a real bridge with fake agents, pair the page with it and use Chrome locally and Playwright Chromium in CI with a simulated microphone.
-To include a real transcription test, set `TINY_AXE_TEST_WAV` to the absolute
-path of [the whisper.cpp JFK speech sample](https://github.com/ggml-org/whisper.cpp/blob/master/samples/jfk.wav)
-before running `npm run test:ui`. Pairing, microphone access and haptics
+start a real bridge with fake agents, pair the page with it and use Chrome
+locally and Playwright Chromium in CI. Pairing, keyboard dictation and haptics
 require an iPhone for end-to-end testing. The iOS export checks the JavaScript and assets.
 It does not create a signed IPA.

@@ -22,12 +22,10 @@
       "bundleIdentifier": "com.hightowerbuilds.tinyaxe",
       "supportsTablet": false,
       "infoPlist": {
-        "NSLocalNetworkUsageDescription": "Connect to the Mac you pair to chat with Claude.",
+        "NSLocalNetworkUsageDescription": "Connect to the computers you sign in to.",
         "NSAppTransportSecurity": {
           "NSAllowsLocalNetworking": true
         },
-        "NSSpeechRecognitionUsageDescription": "Turn speech into a draft for you to review before sending.",
-        "NSMicrophoneUsageDescription": "Dictate a draft for Tiny Axe.",
         "ITSAppUsesNonExemptEncryption": false
       }
     },
@@ -37,14 +35,7 @@
       [
         "expo-camera",
         {
-          "cameraPermission": "Scan the pairing code displayed by your Mac."
-        }
-      ],
-      [
-        "expo-speech-recognition",
-        {
-          "microphonePermission": "Dictate a draft for Tiny Axe.",
-          "speechRecognitionPermission": "Turn speech into a draft for you to review before sending."
+          "cameraPermission": "Scan the pairing code shown by your computer."
         }
       ]
     ],
