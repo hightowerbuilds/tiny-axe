@@ -18,7 +18,8 @@ type Props = {
   onBack: () => void;
 };
 
-const POLL_MS = 2000;
+// While an agent works the phone checks every second, so its reply appears as it's written.
+const POLL_MS = 1000;
 
 export default function Session({ ask, session, haptics, onBack }: Props) {
   const insets = useSafeAreaInsets();
@@ -27,6 +28,7 @@ export default function Session({ ask, session, haptics, onBack }: Props) {
   // null while an existing session's history is still loading.
   const [state, setStateValue] = useState<SessionState | null>(session.id ? null : 'idle');
   const [pending, setPending] = useState('');
+  const [partial, setPartial] = useState('');
   const [sending, setSending] = useState(false);
   const [error, setError] = useState('');
   // While typing, the message box takes over the screen above the keyboard.
@@ -65,6 +67,7 @@ export default function Session({ ask, session, haptics, onBack }: Props) {
       if (!alive.current || reply?.kind !== 'session') return;
       setTurns(reply.turns);
       setPending(reply.pending ?? '');
+      setPartial(reply.state === 'working' ? reply.partial ?? '' : '');
       setState(reply.state);
       if (was === 'working' && reply.state === 'done') feedback('sent');
       if (reply.error) {
@@ -100,6 +103,7 @@ export default function Session({ ask, session, haptics, onBack }: Props) {
       if (reply.kind === 'started') {
         thread.current = reply.thread;
         setPending(text);
+        setPartial('');
         setState('working');
         timer.current = setTimeout(() => void load(reply.thread), POLL_MS / 2);
       } else if (reply.kind === 'answer') {
@@ -157,8 +161,13 @@ export default function Session({ ask, session, haptics, onBack }: Props) {
             </View>)}
             {pending ? <View style={s.turn}>
               <Text style={s.prompt}><Text style={{ color: c.orange }}>❯ </Text>{pending}</Text>
-              <View style={s.working}><Spinner /><Text style={s.sub}>{agent.toLowerCase()} is working…</Text></View>
-              <Thinking />
+              {partial ? <>
+                <Markdown text={partial} />
+                <View style={s.working}><Spinner /><Text style={s.sub}>{agent.toLowerCase()} is writing…</Text></View>
+              </> : <>
+                <View style={s.working}><Spinner /><Text style={s.sub}>{agent.toLowerCase()} is working…</Text></View>
+                <Thinking />
+              </>}
             </View> : null}
           </ScrollView>}
       </View>}

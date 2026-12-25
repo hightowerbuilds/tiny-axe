@@ -53,8 +53,10 @@ defmodule TinyAxe.Session do
   def handle_call(:info, _from, s), do: {:reply, s.session, s}
 
   # Looking at a finished session is what clears it from "done" and "needs you".
+  # The reply written so far rides along while the agent works. It is kept in memory only:
+  # the saved turn is the finished answer.
   def handle_call(:view, _from, s) do
-    shown = s.session
+    shown = Map.put(s.session, :partial, s.job && s.job.partial)
 
     s =
       if shown.state in ["done", "failed"],
@@ -73,7 +75,7 @@ defmodule TinyAxe.Session do
     agent = Map.fetch!(agents, s.session.provider)
     cli = s.session.cli
     task = Task.Supervisor.async_nolink(tasks, fn -> TinyAxe.Agent.run(agent, text, cli, me) end)
-    s = %{s | job: %{task: task, os_pid: nil, text: text, waiter: waiter}}
+    s = %{s | job: %{task: task, os_pid: nil, text: text, waiter: waiter, partial: nil}}
     {:reply, :ok, change(s, %{state: "working", pending: text, error: nil, updated: now()})}
   end
 
@@ -95,6 +97,9 @@ defmodule TinyAxe.Session do
   @impl true
   def handle_info({:agent_os_pid, pid, os_pid}, %{job: %{task: %{pid: pid}} = job} = s),
     do: {:noreply, %{s | job: %{job | os_pid: os_pid}}}
+
+  def handle_info({:agent_partial, pid, text}, %{job: %{task: %{pid: pid}} = job} = s) when is_binary(text),
+    do: {:noreply, %{s | job: %{job | partial: text}}}
 
   def handle_info({ref, result}, %{job: %{task: %{ref: ref}}} = s) do
     Process.demonitor(ref, [:flush])

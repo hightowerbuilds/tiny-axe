@@ -205,6 +205,26 @@ defmodule TinyAxe.BridgeTest do
     assert {seen["state"], Map.has_key?(seen, "error")} == {"idle", false}
   end
 
+  test "the reply so far shows while the agent writes, and only the finished answer is kept" do
+    test = self()
+
+    api =
+      bridge(fn prompt, _, session ->
+        send(session, {:agent_partial, self(), "Half of"})
+        send(test, {:waiting, prompt, self()})
+        receive do: (:go -> {:ok, "Half of the answer", "cli"})
+      end)
+
+    thread = request(api, %{kind: "chat", text: "Write it", background: true})["thread"]
+    assert_receive {:waiting, "Write it", agent}
+    eventually(fn -> request(api, %{kind: "session", thread: thread})["partial"] == "Half of" end)
+    send(agent, :go)
+    eventually(fn -> request(api, %{kind: "session", thread: thread})["state"] != "working" end)
+    done = request(api, %{kind: "session", thread: thread})
+    refute Map.has_key?(done, "partial")
+    assert done["turns"] == [%{"prompt" => "Write it", "answer" => "Half of the answer"}]
+  end
+
   test "a failure is reported without its details" do
     api = bridge(fn _, _, _ -> {:error, "private"} end)
     broken = request(api, %{kind: "chat", text: "broken", background: true})
@@ -216,7 +236,8 @@ defmodule TinyAxe.BridgeTest do
 
   test "Claude launch is restricted and a crash does not expose its message" do
     assert TinyAxe.Agents.Claude.args(nil) ==
-             ["-p", "--safe-mode", "--tools", "", "--strict-mcp-config", "--disable-slash-commands", "--output-format", "json"]
+             ["-p", "--safe-mode", "--tools", "", "--strict-mcp-config", "--disable-slash-commands",
+              "--output-format", "stream-json", "--verbose", "--include-partial-messages"]
 
     assert TinyAxe.Agents.Claude.args("id") |> Enum.take(-2) == ["--resume", "id"]
     api = bridge(fn _, _, _ -> raise "private message" end)

@@ -61,6 +61,7 @@ defmodule TinyAxe.Router do
          s when is_map(s) <- safe(fn -> Session.view(pid) end) do
       %{kind: "session", thread: thread, provider: s.provider, turns: s.turns, state: s.state}
       |> maybe(:pending, s.pending)
+      |> maybe(:partial, if(s.partial != "", do: s.partial))
       |> maybe(:error, s.error)
     else
       _ -> error(Sessions.expired())

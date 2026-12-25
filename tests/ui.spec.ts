@@ -13,9 +13,9 @@ import type { Respond } from '../bridge/claude.ts';
 import type { CheckProviders } from '../bridge/providers.ts';
 
 // A real bridge with fake agents. The page reaches it through a proxy, because the bridge
-// refuses any request that carries a browser Origin. TINY_AXE_BRIDGE=elixir runs the same
-// tests against the Elixir bridge in bridge_ex/ instead of the Node one.
-const elixir = process.env.TINY_AXE_BRIDGE === 'elixir';
+// refuses any request that carries a browser Origin. The tests run against the Elixir bridge in
+// bridge_ex/; TINY_AXE_BRIDGE=node runs them against the older Node bridge.
+const elixir = process.env.TINY_AXE_BRIDGE !== 'node';
 let pairing = '';
 let hold: Promise<void> | null = null;
 const homes: string[] = [];
@@ -174,7 +174,7 @@ test.describe('sessions', () => {
   test('an agent keeps working after you leave, then shows as done until viewed', async ({ page }) => {
     const release = holdAgents();
     await say(page, 'Long job');
-    await expect(page.getByText('claude is working…')).toBeVisible();
+    await expect(page.getByText(/^claude is (working|writing)…$/)).toBeVisible();
     await expect(page.getByLabel('Stop agent')).toBeVisible();
     await expect(page.getByLabel('Send', { exact: true })).toBeDisabled();
     await page.getByLabel('Back to sessions').tap();
@@ -185,6 +185,18 @@ test.describe('sessions', () => {
     await expect(page.getByText('Reply to Long job')).toBeVisible();
     await page.getByLabel('Back to sessions').tap();
     await expect(page.getByText('idle · 1')).toBeVisible();
+  });
+
+  test('the reply shows while the agent is still writing it', async ({ page }) => {
+    test.skip(!elixir, 'Only the Elixir bridge streams replies.');
+    const release = holdAgents();
+    await say(page, 'Stream this please');
+    // The fake agent has written its first three words and is holding.
+    await expect(page.getByText('Reply to Stream', { exact: true })).toBeVisible();
+    await expect(page.getByText('claude is writing…')).toBeVisible();
+    release();
+    await expect(page.getByText('Reply to Stream this please', { exact: true })).toBeVisible({ timeout: 10000 });
+    await expect(page.getByText('claude is writing…')).toHaveCount(0);
   });
 
   test('stop ends a running agent', async ({ page }) => {

@@ -31,7 +31,8 @@ export type Reply =
   | { kind: 'answer'; text: string; thread: string }
   | { kind: 'started'; thread: string }
   | { kind: 'sessions'; host: string; sessions: SessionInfo[] }
-  | { kind: 'session'; thread: string; provider: ProviderId; turns: Turn[]; state: SessionState; pending?: string; error?: string }
+  // partial: the reply written so far while the agent works, from bridges that stream.
+  | { kind: 'session'; thread: string; provider: ProviderId; turns: Turn[]; state: SessionState; pending?: string; partial?: string; error?: string }
   | { kind: 'stopped'; thread: string }
   | { kind: 'providers'; providers: ProviderStatus[] }
   | { kind: 'error'; message: string };

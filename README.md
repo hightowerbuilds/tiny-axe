@@ -118,7 +118,7 @@ Keychain. Addresses, timing and message lengths remain visible on the network.
 Sending passes the reviewed text to the computer. The bridge runs Claude Code
 with tools and customizations disabled, in `~/.tiny-axe/scratch`, as a
 background job: the phone gets an answer right away and checks on the job
-every two seconds while you watch. It accepts follow-ups only for
+every second while you watch, showing Claude's reply as it is written. It accepts follow-ups only for
 conversations it created. Sessions are saved in `~/.tiny-axe/bridge.db`
 (readable only by your user), so they come back after the bridge or the
 computer restarts, and Claude Code keeps its own history. A session that was
@@ -169,15 +169,14 @@ npm run typecheck
 npm test
 npm run test:bridge
 npm run test:ui
-TINY_AXE_BRIDGE=elixir npm run test:ui
 npm run bundle:ios
 ```
 
 The Node tests use local loopback and mock replies. `npm run test:bridge` runs
 the Elixir bridge's tests, including TweetNaCl compatibility, restarts and
 crashed sessions. The touchscreen tests
-start a real bridge with fake agents (the Elixir one with
-`TINY_AXE_BRIDGE=elixir`), pair the page with it and use Chrome
+start the Elixir bridge with fake agents (`TINY_AXE_BRIDGE=node` uses the
+older Node bridge instead), pair the page with it and use Chrome
 locally and Playwright Chromium in CI. Pairing, keyboard dictation and haptics
 require an iPhone for end-to-end testing. The iOS export checks the JavaScript and assets.
 It does not create a signed IPA.
