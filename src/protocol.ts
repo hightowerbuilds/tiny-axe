@@ -48,7 +48,7 @@ export function localAddress(host: string) {
 export function decodePair(code: string): Pair {
   const m = /^tinyaxe:1:([\d.]+):(\d{1,5}):([a-f0-9]{64})$/.exec(code.trim());
   if (!m || !localAddress(m[1]!) || !Number(m[2]) || Number(m[2]) > 65535) {
-    throw new Error('Use the pairing code shown by Tiny Axe on your Mac.');
+    throw new Error('Use the pairing code shown by the Tiny Axe bridge on your computer.');
   }
   return { address: m[1] + ':' + Number(m[2]), key: m[3]! };
 }
@@ -77,7 +77,7 @@ export function seal(packet: Packet, key: string, nonce: Uint8Array) {
 export function open(wire: string, key: string) {
   const nonce = wire.slice(0, 48);
   const data = nacl.secretbox.open(bytes(wire.slice(48)), bytes(nonce), bytes(key));
-  if (!data) throw new Error('Pairing expired. Scan the code on your Mac again.');
+  if (!data) throw new Error('This computer no longer knows this phone. Pair it again.');
   const packet: Packet = JSON.parse(new TextDecoder().decode(data));
   return { nonce, packet };
 }

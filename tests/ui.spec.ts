@@ -25,7 +25,7 @@ async function drag(page: Page, offsets: number[]) {
 // refuses any request that carries a browser Origin.
 let pairing = '';
 let hold: Promise<void> | null = null;
-test.beforeEach(async ({ page }) => {
+async function startBridge(page: Page, name: string) {
   const key = randomBytes(32).toString('hex');
   const reply: Respond = async (text, _session, signal) => {
     const stopped = new Promise((_, reject) => signal.addEventListener('abort', () => reject(new Error('stopped'))));
@@ -37,23 +37,26 @@ test.beforeEach(async ({ page }) => {
     { id: 'codex', installed: true, signedIn: true, chat: true, detail: 'Signed in with ChatGPT' },
     { id: 'gemini', installed: false, signedIn: false, chat: false, detail: 'Not installed' },
   ];
-  const server = createBridge(key, 'Test Mac', { claude: reply, codex: reply }, providers);
+  const server = createBridge(key, name, { claude: reply, codex: reply }, providers);
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
+  servers.push(server);
   const { port } = server.address() as AddressInfo;
-  pairing = `tinyaxe:1:127.0.0.1:${port}:${key}`;
-  hold = null;
   await page.route(`http://127.0.0.1:${port}/**`, async route => {
     const res = await fetch(route.request().url(), { method: 'POST', body: route.request().postData() ?? '' });
     await route.fulfill({ status: res.status, body: await res.text(), headers: { 'access-control-allow-origin': '*' } });
   });
-  servers.push(server);
+  return `tinyaxe:1:127.0.0.1:${port}:${key}`;
+}
+test.beforeEach(async ({ page }) => {
+  hold = null;
+  pairing = await startBridge(page, 'Test Mac');
 });
 const servers: Server[] = [];
 test.afterEach(() => { for (const server of servers.splice(0)) { server.closeAllConnections(); server.close(); } });
 
-async function pair(page: Page) {
-  await page.evaluate(code => navigator.clipboard.writeText(code), pairing);
+async function pair(page: Page, code = pairing) {
+  await page.evaluate(value => navigator.clipboard.writeText(value), code);
   await page.getByRole('button', { name: 'Paste pairing code' }).tap();
 }
 
@@ -74,6 +77,7 @@ async function open(page: Page) {
   await pair(page);
   await expect(page.getByText('no sessions yet')).toBeVisible();
   await expect(page.getByText('● online')).toBeVisible();
+  await expect(page.getByText('▸ Test Mac')).toBeVisible();
   await page.getByRole('button', { name: 'New session' }).tap();
   await page.getByRole('button', { name: 'Claude', exact: true }).tap();
   await expect(page.getByText('what’s on your mind?')).toBeVisible();
@@ -90,21 +94,25 @@ async function record(page: Page, duration = 400) {
   await stop.tap();
 }
 
+// Exercise the real recorder, replacing only the model for short, repeatable takes.
+async function fakeVoice(page: Page) {
+  await page.route('**/voice/transcribe.js', route => route.fulfill({
+    contentType: 'text/javascript',
+    body: `
+      window.addEventListener('message', event => {
+        const { id, data, type } = event.data;
+        if (type === 'audio' && data.length > 80) {
+          window.parent.postMessage({ type: 'text', id, text: 'Take ' + id + '.' }, location.origin);
+        }
+      });
+      window.parent.postMessage({ type: 'ready' }, location.origin);
+    `,
+  }));
+}
+
 test.describe('voice controls', () => {
   test.beforeEach(async ({ page }) => {
-    // Exercise the real recorder, replacing only the model for short, repeatable takes.
-    await page.route('**/voice/transcribe.js', route => route.fulfill({
-      contentType: 'text/javascript',
-      body: `
-        window.addEventListener('message', event => {
-          const { id, data, type } = event.data;
-          if (type === 'audio' && data.length > 80) {
-            window.parent.postMessage({ type: 'text', id, text: 'Take ' + id + '.' }, location.origin);
-          }
-        });
-        window.parent.postMessage({ type: 'ready' }, location.origin);
-      `,
-    }));
+    await fakeVoice(page);
     await open(page);
   });
 
@@ -215,8 +223,8 @@ test.describe('voice controls', () => {
     await expect(page.getByLabel('Undo', { exact: true })).toBeDisabled();
     await page.getByLabel('Back to sessions').tap();
     await page.getByLabel('Settings', { exact: true }).tap();
-    await expect(page.getByText('builder', { exact: true })).toBeVisible();
-    await expect(page.getByText('127.0.0.1:', { exact: false })).toBeVisible();
+    await expect(page.getByText('computers', { exact: true })).toBeVisible();
+    await expect(page.getByText(/in use · 127\.0\.0\.1:/)).toBeVisible();
     await expect(page.getByText('Signed in with ChatGPT')).toBeVisible();
     await expect(page.getByRole('textbox')).toHaveCount(0);
     await page.getByLabel('Sessions', { exact: true }).tap();
@@ -225,6 +233,26 @@ test.describe('voice controls', () => {
     await expect(page.getByText('Tap the mic to talk to Codex.', { exact: false })).toBeVisible();
     await expect(page.getByText('slide to select', { exact: false })).toBeInViewport();
   });
+});
+
+test('signs in to a second computer once and switches between them', async ({ page }) => {
+  await fakeVoice(page);
+  await open(page);
+  await page.getByLabel('Back to sessions').tap();
+  const linux = await startBridge(page, 'Test Linux');
+  await page.getByLabel('Settings', { exact: true }).tap();
+  await expect(page.getByText('add a computer')).toBeVisible();
+  await pair(page, linux);
+  await expect(page.getByText('▸ Test Linux ⇄')).toBeVisible();
+  await expect(page.getByText('no sessions yet')).toBeVisible();
+  await page.getByRole('button', { name: /Switch computers/ }).tap();
+  await page.getByRole('button', { name: 'Use Test Mac' }).tap();
+  await expect(page.getByText('▸ Test Mac ⇄')).toBeVisible();
+  await page.getByRole('button', { name: /Switch computers/ }).tap();
+  await page.getByRole('button', { name: 'Remove Test Linux' }).tap();
+  await expect(page.getByRole('button', { name: 'Use Test Linux' })).toHaveCount(0);
+  await page.getByLabel('Sessions', { exact: true }).tap();
+  await expect(page.getByText('▸ Test Mac')).toBeVisible();
 });
 
 if (sample) {

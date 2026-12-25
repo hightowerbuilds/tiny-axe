@@ -56,7 +56,7 @@ export default function Session({ ask, session, haptics, onBack }: Props) {
     setStateValue(next);
   }
 
-  // Leaving only stops watching. The agent keeps working on the builder.
+  // Leaving only stops watching. The agent keeps working on your computer.
   useEffect(() => {
     if (session.id) void load(session.id);
     return () => { alive.current = false; clearTimeout(timer.current); };
@@ -85,7 +85,7 @@ export default function Session({ ask, session, haptics, onBack }: Props) {
       if (reply.state === 'working') timer.current = setTimeout(() => void load(id), POLL_MS);
     } catch (err) {
       if (!alive.current) return;
-      report(err instanceof Error ? err.message : 'Couldn’t reach your builder.');
+      report(err instanceof Error ? err.message : 'Couldn’t reach your computer.');
       if (was === 'working') timer.current = setTimeout(() => void load(id), POLL_MS * 2);
       else if (was === null) setState('idle');
     }

@@ -17,7 +17,7 @@ type Props = {
   error: string;
   providers: ProviderStatus[] | null;
   providersError: string;
-  onPair: (pair: Pair | null) => void;
+  onAdd: (code: string, name: string) => Promise<void>;
   onRefresh: () => void;
   onLoadProviders: () => void;
   onOpen: (session: SessionInfo) => void;
@@ -32,8 +32,8 @@ export default function Home(props: Props) {
     <ScrollView contentContainerStyle={s.content}>
       <Text style={s.title}><Text style={s.caret}>❯ </Text>put your agents to work</Text>
       <Text style={s.body}>Tiny Axe drives Claude, Codex and Gemini on your own computer. Pair it once, then start sessions from here.</Text>
-      <Rule label="pair a builder" />
-      <Pairing pair={null} onChange={props.onPair} haptics={props.haptics} />
+      <Rule label="sign in to a computer" />
+      <Pairing onAdd={props.onAdd} haptics={props.haptics} first />
     </ScrollView>
   );
 
@@ -55,7 +55,7 @@ export default function Home(props: Props) {
         {loading && !sessions.length ? <ActivityIndicator color={c.orange} style={{ marginTop: 30 }} />
         : !sessions.length ? <View style={s.empty}>
             <Text style={s.emptyTitle}><Text style={s.caret}>❯ </Text>no sessions yet</Text>
-            <Text style={s.body}>Start one to put an agent to work on {host || 'your builder'}. It keeps going when you leave.</Text>
+            <Text style={s.body}>Start one to put an agent to work on {host || 'your computer'}. It keeps going when you leave.</Text>
           </View>
         : groups.map(({ state, items }) => <View key={state} style={s.group}>
             <Rule label={stateLook[state].label + ' · ' + items.length} />
@@ -96,7 +96,7 @@ function AgentSheet({ providers, providersError, onLoadProviders, onSettings, cl
             <Text accessibilityRole="header" style={s.title}>new session</Text>
             <Button label="esc" accessibilityLabel="Close" onPress={close} />
           </View>
-          <Text style={s.body}>Choose an agent on your builder.</Text>
+          <Text style={s.body}>Choose an agent on your computer.</Text>
           {!providers && !providersError && <ActivityIndicator color={c.orange} />}
           {!!providersError && <View style={s.head}>
             <Text style={[s.body, s.flex, { color: c.red }]}>▲ {providersError}</Text>
@@ -105,8 +105,8 @@ function AgentSheet({ providers, providersError, onLoadProviders, onSettings, cl
           {providers && PROVIDERS.map(({ id, name }) => {
             const info = providers.find(p => p.id === id);
             const ready = !!info?.signedIn && info.chat;
-            const note = !info?.installed ? 'not installed on your builder'
-              : !info.signedIn ? 'sign in on your builder' : !info.chat ? 'chat coming soon' : info.detail;
+            const note = !info?.installed ? 'not installed on your computer'
+              : !info.signedIn ? 'sign in on your computer' : !info.chat ? 'chat coming soon' : info.detail;
             return <Pressable key={id} accessibilityRole="button" accessibilityLabel={name}
               accessibilityState={{ disabled: !ready }} disabled={!ready} onPress={() => pick(id)}
               style={({ pressed }) => [s.agent, pressed && { backgroundColor: c.raised }, !ready && { opacity: 0.45 }]}>

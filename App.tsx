@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
@@ -10,7 +10,8 @@ import Home from './src/Home';
 import Session from './src/Session';
 import Settings from './src/Settings';
 import { colors as c, fonts as f, vibrate } from './src/theme';
-import { savedPair, exchange } from './src/client';
+import { addComputer, exchange, loadComputers, removeComputer, saveComputers, type Computers } from './src/client';
+import { decodePair } from './src/protocol';
 import type { Pair, ProviderStatus, Request, SessionInfo } from './src/protocol';
 import type { OpenSession } from './src/sessions';
 
@@ -38,7 +39,8 @@ function message(err: unknown, fallback: string) {
 }
 
 function Shell() {
-  const [pair, setPair] = useState<Pair | null>(null);
+  const [computers, setComputers] = useState<Computers>({ list: [], active: null });
+  const pair = useMemo(() => computers.active ? decodePair(computers.active) : null, [computers.active]);
   const [ready, setReady] = useState(false);
   const [haptics, setHaptics] = useState(true);
   const [tab, setTab] = useState<Tab>('sessions');
@@ -56,8 +58,8 @@ function Shell() {
 
   useEffect(() => {
     let alive = true;
-    savedPair().then(saved => { if (alive) setPair(saved); })
-      .catch(() => setError('Couldn’t restore the builder connection. Pair again.'))
+    loadComputers().then(saved => { if (alive) setComputers(saved); })
+      .catch(() => setError('Couldn’t restore your computers. Sign in to them again in Settings.'))
       .finally(() => { if (alive) setReady(true); });
     return () => {
       alive = false;
@@ -117,12 +119,36 @@ function Shell() {
     }
   }
 
-  function changePair(next: Pair | null) {
-    setPair(next);
+  // The active computer reports its own name, which keeps the saved list up to date.
+  useEffect(() => {
+    const active = computers.list.find(x => x.code === computers.active);
+    if (!host || !active || active.name === host) return;
+    void store({ ...computers, list: computers.list.map(x => x === active ? { ...x, name: host } : x) });
+  }, [host]);
+
+  async function store(next: Computers) {
+    await saveComputers(next);
+    setComputers(next);
+  }
+  async function addOne(code: string, name: string) {
+    await store(addComputer(computers, code, name));
+    reset();
+  }
+  async function removeOne(code: string) {
+    await store(removeComputer(computers, code));
+    if (code === computers.active) reset();
+  }
+  function pickOne(code: string) {
+    if (code === computers.active) return;
+    void store({ ...computers, active: code });
+    reset();
+  }
+
+  function reset() {
     setSessions([]);
     setProviders(null);
     setHost('');
-    setOnline(next ? null : false);
+    setOnline(null);
     setError('');
     setOpen(null);
     setTab('sessions');
@@ -134,26 +160,29 @@ function Shell() {
   }
 
   if (!ready) return <ActivityIndicator color={c.orange} />;
-  const status = !pair ? { color: c.faint, text: 'unpaired' }
+  const activeName = host || computers.list.find(x => x.code === computers.active)?.name;
+  const status = !pair ? { color: c.faint, text: 'signed out' }
     : online === false ? { color: c.red, text: 'offline' }
     : online ? { color: c.green, text: 'online' } : { color: c.amber, text: 'connecting' };
   return (
     <SafeAreaView style={s.page} edges={['top', 'bottom', 'left', 'right']}>
-      <View style={s.status} accessibilityLabel={'Tiny Axe, ' + (host || 'no builder') + ', ' + status.text}>
+      <Pressable style={s.status} accessibilityRole="button" disabled={!!open}
+        accessibilityLabel={'Tiny Axe on ' + (pair ? host || 'your computer' : 'no computer') + ', ' + status.text + '. Switch computers'}
+        onPress={() => select('settings')}>
         <Text style={s.brand}>tiny-axe</Text>
-        <Text numberOfLines={1} style={s.host}>▸ {pair ? host || pair.address : 'no builder'}</Text>
+        <Text numberOfLines={1} style={s.host}>▸ {pair ? (activeName || pair.address) : 'no computer'}{computers.list.length > 1 ? ' ⇄' : ''}</Text>
         <Text style={[s.online, { color: status.color }]}>● {status.text}</Text>
-      </View>
+      </Pressable>
       {open && pair ? <Session key={open.key} ask={ask} session={open} haptics={haptics} onBack={() => setOpen(null)} />
       : <>
         <View style={s.flex}>
           {tab === 'sessions'
             ? <Home pair={pair} host={host} haptics={haptics} sessions={sessions} loading={loading} error={error}
-                providers={providers} providersError={providersError} onPair={changePair}
+                providers={providers} providersError={providersError} onAdd={addOne}
                 onRefresh={() => void refreshSessions()} onLoadProviders={() => void loadProviders()}
                 onOpen={info => { if (haptics) vibrate('tick'); setOpen({ key: info.id, id: info.id, provider: info.provider, title: info.title }); }}
                 onNew={provider => setOpen({ key: 'new-' + Date.now(), provider })} onSettings={() => select('settings')} />
-            : <Settings pair={pair} host={host} onChange={changePair} haptics={haptics} setHaptics={setHaptics}
+            : <Settings pair={pair} host={host} computers={computers} onAdd={addOne} onUse={pickOne} onRemove={removeOne} haptics={haptics} setHaptics={setHaptics}
                 providers={providers} providersError={providersError} onLoadProviders={fresh => void loadProviders(fresh)} />}
         </View>
         <View style={s.tabs} accessibilityRole="tablist">

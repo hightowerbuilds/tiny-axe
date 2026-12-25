@@ -4,13 +4,13 @@
 
 Tiny Axe is an Expo SDK 58 and React Native iPhone app for running coding
 agents from your phone. It works like a small terminal multiplexer: a dark
-#242424 screen set in JetBrains Mono, a status line for the paired builder,
+#242424 screen set in JetBrains Mono, a status line for the computer in use,
 and an inbox of sessions grouped by what they need. **needs you** (an agent
-failed), **done** (finished, not yet read), **working** and **idle**. Agents
-keep working on the builder after you leave a session. Dictate a draft,
-review it, then send it. The Settings tab pairs a builder and shows which
-agents are signed in there. Until you pair a builder, the app shows how to
-pair one.
+failed), **done** (finished, not yet read), **working** and **idle**. Every
+session runs on one of your own computers (macOS or Linux) through the Tiny
+Axe bridge, and keeps working after you leave it. Dictate a draft, review it,
+then send it. Settings lists the computers this phone is signed in to and
+which agents are signed in on each.
 
 ## Develop with hot reload
 
@@ -70,7 +70,7 @@ record up to 30 seconds per take. A local [Whisper](https://github.com/openai/wh
 recognizer turns the recording into English text after you stop. The first
 take loads about 37 MB of model and runtime files from the preview server.
 Your phone processes the audio and removes the temporary recording after
-reading it. The Mac bridge only receives text you choose to send.
+reading it. The computer's bridge only receives text you choose to send.
 
 `npm start` and `npm run web` prepare the preview files automatically.
 If you launch Metro directly, run `npm run prepare:voice` first. This downloads
@@ -81,41 +81,52 @@ The iPhone can suppress [haptics](https://docs.expo.dev/versions/latest/sdk/hapt
 during dictation, camera use or Low Power Mode. The physical device is the
 place to verify the feel of the joystick.
 
-## Pair with Claude Code
+## Sign in to a computer
 
-On the Mac, install and sign in to [Claude Code](https://code.claude.com/docs/en/setup).
-Keep a second Mac terminal open for the bridge.
+Tiny Axe relays every session through a computer you own, running macOS or
+Linux. The agents run there with that computer's own sign-ins, so your
+Claude, Codex and Gemini subscriptions stay with their official apps.
+
+On each computer, install Node 22.18+ and
+[Claude Code](https://code.claude.com/docs/en/setup), clone Tiny Axe, then:
 
 ```sh
+npm ci
 claude auth status
 npm run bridge
 ```
 
-1. Put the iPhone and the Mac on the same private Wi-Fi. Allow local network
-   access for the app when iOS asks.
-2. On the Sessions tab, tap **scan code** and scan the bridge QR. To do
-   everything on one phone, copy the entire line starting with `tinyaxe:1:`
-   from Rex and tap **paste code**. Keep this code private.
-3. The status line shows the builder's name and **● online** after a
-   successful connection. Test, pair again or disconnect in Settings.
-   Changing builders clears the session list on the phone.
+The first run prints a QR code and a line starting with `tinyaxe:1:`. On the
+phone, tap **scan code** (or copy the line and tap **paste code**). That signs
+the phone in to this computer for good: the bridge saves its key in
+`~/.tiny-axe/bridge-key`, readable only by your user, and later runs reuse it,
+so the phone reconnects on its own.
 
-For remote chat you need a private route between the phone app and the Mac.
-A remote terminal session alone does not provide that route. For example, with
-a device-wide VPN on both devices, set `TINY_AXE_HOST` to the Mac's VPN IPv4
-address before starting the bridge. The bridge supports LAN addresses and
-[the shared IPv4 range used by Tailscale](https://tailscale.com/kb/1015/100.x-addresses)
-when explicitly selected. It binds one address on port 8787. Override the
-port with `TINY_AXE_PORT`. Keep this listener off the public internet.
+| Command | What it does |
+| --- | --- |
+| `npm run bridge` | Starts the bridge. Phones that signed in before reconnect. |
+| `npm run bridge -- --show-code` | Prints the code again, to sign in another phone or after the computer's address changed. |
+| `npm run bridge -- --new-code` | Makes a new key, which signs out every phone. |
 
-The QR contains a fresh secret for this bridge process. Anyone with the code
-and network access can use your Claude account through the bridge. Ctrl+C
-stops it. A restart generates a new code and requires pairing again. iOS
-stores the pairing in Keychain through Expo SecureStore. Disconnect to remove
-it from the phone. Request and reply bodies travel in TweetNaCl secret boxes
-over local HTTP. Addresses, timing and message lengths remain visible.
+**Several computers.** Sign in to each one the same way. Settings lists them
+under **computers**; tap **use** to switch, or tap the status line at the top.
+Each computer keeps its own sessions. **✕** removes a computer from the phone.
 
-Sending passes the reviewed text to the Mac. The bridge runs Claude Code
+**Network.** The phone and the computer need the same Wi-Fi or a private VPN,
+and iOS asks once for local network access. On Linux, allow port 8787 through
+the firewall if one is on (for example `sudo ufw allow 8787/tcp`). With a
+VPN such as [Tailscale](https://tailscale.com/kb/1015/100.x-addresses), set
+`TINY_AXE_HOST` to the computer's VPN address before starting the bridge.
+`TINY_AXE_PORT` changes the port and `TINY_AXE_NAME` the name the phone shows.
+Keep the bridge off the public internet.
+
+**Security, kept simple.** The code is the password: anyone with it and
+network access can use your agents through that computer, so keep it private.
+Requests and replies travel in TweetNaCl secret boxes over local HTTP, with
+timestamps and nonces against replays. The phone stores codes in the iPhone
+Keychain. Addresses, timing and message lengths remain visible on the network.
+
+Sending passes the reviewed text to the computer. The bridge runs Claude Code
 with tools and customizations disabled, in a temporary directory, as a
 background job: the phone gets an answer right away and checks on the job
 every two seconds while you watch. It accepts follow-ups only for
@@ -127,7 +138,7 @@ session moves to **needs you** and the prompt returns to the draft.
 
 The native build includes the custom icon and [speech recognition](https://github.com/jamsch/expo-speech-recognition).
 Apple speech recognition may process audio remotely depending on iPhone
-configuration. Tiny Axe does not send recordings to the Mac. Only reviewed
+configuration. Tiny Axe does not send recordings to your computer. Only reviewed
 text goes to Claude when you send.
 
 For local development with a connected device, Xcode, CocoaPods and signing
@@ -148,7 +159,7 @@ Later builds reuse the stored credentials. EAS builds only committed code, so
 commit before building. Open the completed build from the
 [Expo builds page](https://expo.dev/accounts/lukehightower/projects/tiny-axe/builds)
 in Safari on that iPhone and tap **Install**. This profile bundles the JavaScript and runs
-without a Metro server. Live conversations still need the Mac bridge.
+without a Metro server. Live conversations still need the bridge on one of your computers.
 
 **Updating the installed app without a build.** Builds from version 1.1.0 on
 include `expo-updates`. After committing a change that touches only JavaScript,

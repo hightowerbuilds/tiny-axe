@@ -30,7 +30,7 @@ export function claude(directory: string): Respond {
             || typeof res.session_id !== 'string' || !res.session_id) throw new Error();
         resolve({ text: res.result.trim(), session: res.session_id });
       } catch {
-        reject(new Error('Check Claude Code on your Mac.'));
+        reject(new Error('Check Claude Code on your computer.'));
       }
     });
     child.stdin.end(prompt);

@@ -3,6 +3,7 @@ import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Switch, Te
 import * as Clipboard from 'expo-clipboard';
 import { colors as c, fonts as f, vibrate } from './theme';
 import { PROVIDERS, type Pair, type ProviderId, type ProviderStatus } from './protocol';
+import type { Computers } from './client';
 import { CONNECT, providerColor, providerName } from './sessions';
 import Pairing from './Pairing';
 import { Button, Code, Rule } from './Term';
@@ -10,7 +11,10 @@ import { Button, Code, Rule } from './Term';
 type Props = {
   pair: Pair | null;
   host: string;
-  onChange: (pair: Pair | null) => void;
+  computers: Computers;
+  onAdd: (code: string, name: string) => Promise<void>;
+  onUse: (code: string) => void;
+  onRemove: (code: string) => Promise<void>;
   haptics: boolean;
   setHaptics: (enabled: boolean) => void;
   providers: ProviderStatus[] | null;
@@ -26,14 +30,28 @@ export default function Settings(props: Props) {
     <View style={s.flex}>
       <ScrollView contentContainerStyle={s.content}>
         <Text accessibilityRole="header" style={s.title}>settings</Text>
-        <Rule label={pair ? 'builder' : 'pair a builder'} />
-        <Pairing pair={pair} onChange={props.onChange} haptics={haptics} />
+        <Rule label="computers" />
+        {props.computers.list.map(computer => {
+          const using = computer.code === props.computers.active;
+          const address = computer.code.split(':').slice(2, 4).join(':');
+          return <View key={computer.code} style={[s.agent, using && { borderColor: c.orange }]}>
+            <Text style={[s.dot, { color: using ? c.green : c.faint }]}>{using ? '●' : '○'}</Text>
+            <View style={s.flex}>
+              <Text style={s.name}>{computer.name}</Text>
+              <Text style={s.meta}>{using ? 'in use · ' : ''}{address}</Text>
+            </View>
+            {!using && <Button label="use" accessibilityLabel={'Use ' + computer.name} onPress={() => props.onUse(computer.code)} />}
+            <Button tone="danger" label="✕" accessibilityLabel={'Remove ' + computer.name} onPress={() => void props.onRemove(computer.code)} />
+          </View>;
+        })}
+        <Rule label={props.computers.list.length ? 'add a computer' : 'sign in to a computer'} />
+        <Pairing onAdd={props.onAdd} haptics={haptics} first={!props.computers.list.length} />
 
         <Rule label="agents" right={pair && <Pressable accessibilityRole="button" accessibilityLabel="Check agents again"
           onPress={() => props.onLoadProviders(true)} hitSlop={8}><Text style={s.link}>↻ check</Text></Pressable>} />
         <Text style={s.body}>
-          {pair ? 'Agents run on ' + (host || 'your builder') + ' with your own subscriptions. Sign in to each one there. Tiny Axe never sees your passwords or tokens.'
-            : 'Pair a builder to see its agents. Claude, Codex and Gemini run there on your own subscriptions.'}
+          {pair ? 'Agents run on ' + (host || 'this computer') + ' with your own subscriptions. Sign in to each one there. Tiny Axe never sees your passwords or tokens.'
+            : 'Sign in to a computer to see its agents. Claude, Codex and Gemini run there on your own subscriptions.'}
         </Text>
         {pair && !providers && !providersError && <ActivityIndicator color={c.orange} />}
         {!!providersError && <Text style={[s.body, { color: c.red }]}>▲ {providersError}</Text>}
@@ -70,7 +88,7 @@ function ConnectSheet({ id, host, info, close, recheck }:
   const [copied, setCopied] = useState(false);
   const steps = CONNECT[id];
   const command = info?.installed ? steps.signIn : steps.install;
-  const where = host || 'your builder';
+  const where = host || 'this computer';
   async function copy() {
     try { await Clipboard.setStringAsync(command); setCopied(true); } catch { setCopied(false); }
   }
@@ -98,7 +116,7 @@ function ConnectSheet({ id, host, info, close, recheck }:
             <Button label={copied ? 'copied ✓' : 'copy command'} onPress={() => void copy()} style={s.flex} />
             <Button label="check again" onPress={recheck} style={s.flex} />
           </View>
-          <Text style={s.small}>Sign-in happens in {providerName(id)}’s own app on your builder, so your subscription stays with the official client.</Text>
+          <Text style={s.small}>Sign-in happens in {providerName(id)}’s own app on {where}, so your subscription stays with the official client.</Text>
         </View>
       </View>
     </Modal>
