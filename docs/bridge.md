@@ -317,14 +317,28 @@ in the Keychain and switches between them; nothing is shared between bridges.
 
 ## Away from home
 
-1. **Now:** a private VPN such as Tailscale. Set `TINY_AXE_HOST` to the computer's `100.x`
-   address and sign in with that code. No code changes; test it on cell data.
-2. **Later, if needed:** a small relay that both sides connect *out* to. The bridge long-polls
-   its mailbox and the phone posts sealed requests to it, so neither needs an open port. A
-   mailbox is named by a hash of the computer's key, so the relay never holds a key and only
-   ever sees ciphertext, sizes and timing. It needs hosting, rate limits per mailbox, and a
-   test that a relay operator can't read or replay anything. Version 2's sealed-POST-only
-   design is what makes this a dumb pipe.
+![Phone, relay and Mac](system.png)
+
+At home the phone talks straight to the bridge. Away, both connect out to a small relay
+(`relay/`, Elixir, hosted on Fly.io), so no router or firewall changes are needed.
+
+- **The bridge** (`TinyAxe.Relay`) keeps one WebSocket open and reconnects after a lost network or
+  a sleep. `w` on the phone screen of the terminal app turns this off and on.
+- **The phone** (`src/route.ts`) tries home first, then the computer's name, then the relay. It
+  switches in a few seconds when you leave, and checks for home every 30 seconds while away. A
+  prompt or an approval is only ever sent once. It learns the relay's address from the bridge, so
+  pair at home first.
+- **The relay** passes sealed messages on and sealed answers back. It has no key, no database and no
+  accounts, and logs no messages. It does see internet addresses, sizes and timing.
+- **Mailboxes.** The bridge shows a token hashed from its key; the mailbox's name is a hash of that
+  token. The phone can work out the name, but the name alone can't take the bridge's place, and
+  neither gives the key away. A replayed message is refused by the bridge, as at home.
+- **Limits** (`TinyAxeRelay.Limits`) are per address, per mailbox and per bridge. `RELAY_ALLOW` can
+  list the only mailboxes that may connect.
+
+`TINY_AXE_RELAY` names another relay, or none when empty. Mailboxes live in the relay's memory, so it
+must run as exactly one machine: `cd relay && fly deploy --ha=false`. Tests: `cd relay && mix test`,
+and `bridge_ex/test/relay_test.exs`, which runs the bridge through the real relay.
 
 ## Anchors: moving a session to another computer
 

@@ -28,7 +28,7 @@ defmodule TinyAxe.TUI.Model do
     %{tab: Keyword.get(opts, :tab, :activity), bridge: nil, status: :starting, problem: nil,
       # opened: the folder the app was run in, until the bridge has been told. start: where new sessions start.
       opened: opts[:folder], start: nil,
-      sessions: [], session: nil, audit: [], phones: [], providers: nil, folders: nil, place: nil,
+      sessions: [], session: nil, audit: [], phones: [], relay: nil, providers: nil, folders: nil, place: nil,
       at: %{activity: 0, agents: 0, folders: 0, place: 0}, watching: nil, confirm: nil, notice: nil, spin: 0,
       # reply: the first line of the reply in view, or nil to follow its end.
       scroll: %{reply: nil, audit: 0}, mouse: true,
@@ -106,6 +106,11 @@ defmodule TinyAxe.TUI.Model do
   end
 
   defp pressed(%{tab: :phone, bridge: %{}} = m, "c"), do: {%{m | notice: "Copied the pairing code. Paste it on your phone."}, [{:copy, code(m)}]}
+
+  defp pressed(%{tab: :phone, bridge: %{}, relay: %{"on" => true}} = m, "w"),
+    do: ask_first(m, "Turn off away from home? Phones will only connect on your own network.", {:ask, :relay, %{kind: "relay", on: false}})
+
+  defp pressed(%{tab: :phone, bridge: %{}, relay: %{}} = m, "w"), do: {m, [{:ask, :relay, %{kind: "relay", on: true}}]}
 
   defp pressed(%{tab: :phone} = m, "n"),
     do: ask_first(m, "Make a new code? Every phone is signed out, and agents that are working stop.", :new_code)
@@ -209,7 +214,7 @@ defmodule TinyAxe.TUI.Model do
   end
 
   def news(m, {:reply, :activity, {:ok, %{"kind" => "activity"} = a}}) do
-    m = %{m | sessions: a["sessions"], audit: a["audit"], phones: a["phones"]}
+    m = %{m | sessions: a["sessions"], audit: a["audit"], phones: a["phones"], relay: a["relay"]}
     shown = watched(m)
     # An answer about the session shown before this one is skipped.
     session = if shown && a["session"]["thread"] == shown["id"], do: a["session"], else: m.session
@@ -217,6 +222,11 @@ defmodule TinyAxe.TUI.Model do
     # A new prompt starts at the end of its own reply.
     m = if session["prompt"] != m.session["prompt"], do: put_in(m.scroll.reply, nil), else: m
     {%{m | session: session}, if(shown && session == nil && m.watching != shown["id"], do: [activity(shown["id"])], else: [])}
+  end
+
+  def news(m, {:reply, :relay, {:ok, %{"on" => on}}}) do
+    say = if on, do: "Phones can reach this computer from anywhere while it is on.", else: "Phones only connect on your own network now."
+    {%{m | notice: say}, [activity(m.watching)]}
   end
 
   def news(m, {:reply, :providers, {:ok, %{"providers" => list}}}), do: {%{m | providers: list}, []}

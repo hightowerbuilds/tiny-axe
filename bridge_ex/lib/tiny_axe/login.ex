@@ -11,7 +11,7 @@ defmodule TinyAxe.Login do
   alias TinyAxe.{CLI, Daemon, Identity}
 
   # The bridge gets the same settings and the same PATH, where the agents' commands are.
-  @kept ~w(PATH LANG SHELL TINY_AXE_HOME TINY_AXE_HOST TINY_AXE_PORT TINY_AXE_NAME TINY_AXE_FAKE)
+  @kept ~w(PATH LANG SHELL TINY_AXE_HOME TINY_AXE_HOST TINY_AXE_PORT TINY_AXE_NAME TINY_AXE_RELAY TINY_AXE_FAKE)
 
   def available?, do: :os.type() == {:unix, :darwin}
   def on?, do: File.exists?(file())

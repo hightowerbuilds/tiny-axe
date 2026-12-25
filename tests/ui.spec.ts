@@ -34,12 +34,12 @@ function holdAgents() {
 }
 
 // folder: also allow a project folder named "garden", the way you would on the computer.
-async function startElixirBridge(name: string, folder = false) {
+async function startElixirBridge(name: string, folder = false, relay = '') {
   const home = mkdtempSync(join(tmpdir(), 'tiny-axe-ui-'));
   homes.push(home);
   const cwd = join(process.cwd(), 'bridge_ex');
   const env = { ...process.env, TINY_AXE_HOME: home, TINY_AXE_HOST: '127.0.0.1', TINY_AXE_PORT: '0',
-    TINY_AXE_NAME: name, TINY_AXE_FAKE: '1', MIX_ENV: 'dev' };
+    TINY_AXE_NAME: name, TINY_AXE_FAKE: '1', TINY_AXE_RELAY: relay, MIX_ENV: 'dev' };
   if (folder) {
     mkdirSync(join(home, 'garden'));
     const allowed = spawnSync('mix', ['tiny_axe.bridge', '--allow', join(home, 'garden')], { cwd, env, encoding: 'utf8' });
@@ -480,4 +480,42 @@ test('when the computer gets a new address, the phone finds it by name and remem
   await expect(page.getByText('● online')).toBeVisible();
   await page.getByRole('tab', { name: /settings/i }).tap();
   await expect(page.getByText(`in use · 127.0.0.1:${port}`)).toBeVisible();
+});
+
+test('away from home, the phone works through the relay', async ({ page }) => {
+  test.skip(!elixir, 'Only the Elixir bridge has a relay.');
+  test.setTimeout(90000);
+  // The real relay, as its own program.
+  const relayPort = 20000 + Math.floor(Math.random() * 20000);
+  const relayUrl = `http://127.0.0.1:${relayPort}`;
+  bridges.push(spawn('mix', ['run', '--no-halt'], { cwd: join(process.cwd(), 'relay'), env: { ...process.env, RELAY_PORT: String(relayPort) }, stdio: 'ignore' }));
+  await expect.poll(() => fetch(relayUrl + '/health').then(r => r.status, () => 0), { timeout: 30000 }).toBe(200);
+
+  const code = await startElixirBridge('Far Mac', false, relayUrl);
+  const [, , , port, key] = code.split(':');
+  let home = true;
+  let relayed = 0;
+  const pass = async (route: import('@playwright/test').Route, url: string) => {
+    const res = await fetch(url, { method: 'POST', body: route.request().postData() ?? '' });
+    await route.fulfill({ status: res.status, body: await res.text(), headers: { 'access-control-allow-origin': '*' } });
+  };
+  await page.route(`http://10.9.9.9:${port}/**`, route => home ? pass(route, `http://127.0.0.1:${port}/v1/chat`) : undefined);
+  await page.route(url => url.hostname.endsWith('.local'), () => undefined);
+  await page.route(relayUrl + '/**', route => { relayed++; return pass(route, route.request().url()); });
+
+  await page.goto('/');
+  await expect(page.getByText('npm run tui')).toBeVisible({ timeout: 60000 });
+  await pair(page, `tinyaxe:1:10.9.9.9:${port}:${key}`);
+  await expect(page.getByText('● online', { exact: true })).toBeVisible();
+  expect(relayed).toBe(0);
+
+  home = false;
+  await page.getByRole('button', { name: 'New session' }).tap();
+  await page.getByRole('button', { name: 'Claude', exact: true }).tap();
+  await page.getByLabel('Just chat, no folder').tap();
+  await say(page, 'From far away');
+  await expect(page.getByText(/to From far away/)).toBeVisible({ timeout: 20000 });
+  expect(relayed).toBeGreaterThan(0);
+  await page.getByLabel('Back to sessions').tap();
+  await expect(page.getByText('● online · away')).toBeVisible({ timeout: 15000 });
 });

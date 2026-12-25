@@ -151,7 +151,9 @@ the firewall if one is on (for example `sudo ufw allow 8787/tcp`). With a
 VPN such as [Tailscale](https://tailscale.com/kb/1015/100.x-addresses), set
 `TINY_AXE_HOST` to the computer's VPN address before starting the bridge.
 `TINY_AXE_PORT` changes the port and `TINY_AXE_NAME` the name the phone shows.
-Keep the bridge off the public internet.
+Keep the bridge itself off the public internet. To use it away from home, a small relay in
+`relay/` passes the sealed messages between the phone and the computer without being able to
+read them; see [docs/bridge.md](docs/bridge.md#away-from-home).
 
 **Security, kept simple.** The code is the password: anyone with it and
 network access can use your agents through that computer, so keep it private.

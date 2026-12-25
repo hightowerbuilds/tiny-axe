@@ -20,7 +20,10 @@ defmodule TinyAxe.MixProject do
     [
       {:bandit, "~> 1.16"},
       {:exqlite, "~> 0.44"},
-      {:eqrcode, "~> 0.3"}
+      {:eqrcode, "~> 0.3"},
+      {:mint_web_socket, "~> 1.0"},
+      # The real relay, for the tests that go through it.
+      {:tiny_axe_relay, path: "../relay", only: :test}
     ]
   end
 end

@@ -174,6 +174,16 @@ defmodule TinyAxe.TUITest do
     refute plist =~ "bridge-key"
   end
 
+  test "the phone screen shows and switches away from home" do
+    refute screen(up(:phone)) =~ "away from home"
+    m = reply(up(:phone), :activity, %{"kind" => "activity", "sessions" => [], "audit" => [], "phones" => [], "relay" => %{"on" => true, "state" => "ready"}})
+    assert screen(m) =~ "● ready"
+    {asked, []} = click(m, "away from home: on")
+    assert {_, [{:ask, :relay, %{on: false}}]} = Model.key(asked, "y")
+    off = %{m | relay: %{"on" => false, "state" => "off"}}
+    assert {_, [{:ask, :relay, %{on: true}}]} = click(off, "away from home: off", 55, 24)
+  end
+
   test "clicking folders and agents: the row picks, its switch or command acts" do
     folder = &%{"id" => &1, "name" => &1, "path" => "~/" <> &1, "ask" => &2}
     m = %{up(:folders) | folders: [folder.("app", true), folder.("web", false)]}

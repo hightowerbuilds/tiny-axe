@@ -74,7 +74,8 @@ defmodule TinyAxe.TUI.View do
         %{bridge: nil, status: :stopped} -> [{"enter", "start the bridge", :enter}]
         %{bridge: nil} -> []
         %{tab: :activity} -> [{"↑", "", :up}, {"↓", "session", :down}]
-        %{tab: :phone} -> [{"c", "copy code", "c"}, {"n", "new code", "n"}]
+        %{tab: :phone} -> [{"c", "copy code", "c"}, {"n", "new code", "n"}] ++
+          if(m.relay, do: [{"w", "away from home: #{if m.relay["on"], do: "on", else: "off"}", "w"}], else: [])
         %{tab: :agents} -> [{"↑", "", :up}, {"↓", "agent", :down}, {"enter", "connect", :enter}]
         %{tab: :folders, place: nil} -> [{"a", "add", "a"}, {"enter", "switch access", :enter}, {"s", "start here", "s"}, {"d", "remove", "d"}]
         %{tab: :folders} -> [{"enter", "open", :enter}, {"←", "up", :left}, {"s", "start here", "s"}, {"f", "add, full access", "f"}, {"o", "add, ask first", "o"}, {"esc", "cancel", :esc}]
@@ -271,6 +272,17 @@ defmodule TinyAxe.TUI.View do
       end
 
     wheel([label("approvals  ✓ you  › full access", w) | rows], w, {:audit, top, max})
+  end
+
+  defp phones(%{relay: %{} = relay} = m, w) do
+    {mark, color, say} =
+      case relay["state"] do
+        "ready" -> {"●", :green, "ready"}
+        "connecting" -> {spin(m), :amber, "connecting…"}
+        _ -> {"○", :faint, "off"}
+      end
+
+    phones(%{m | relay: nil}, w) ++ [[], label("away from home", w), on([{" #{mark} ", color}, {say, :text}], press("w"))]
   end
 
   defp phones(%{phones: []} = m, w), do: [label("phones", w), [{spin(m), :amber}, {" Waiting for a phone…", :muted}]]

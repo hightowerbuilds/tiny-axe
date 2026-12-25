@@ -38,7 +38,7 @@ defmodule TinyAxe.Limiter do
   end
 
   def handle_call(:phones, _from, s) do
-    phones = for {ip, at} <- s.phones, do: %{address: ip |> :inet.ntoa() |> to_string(), seen: at}
+    phones = for {ip, at} <- s.phones, do: %{address: shown(ip), seen: at}
     {:reply, Enum.sort_by(phones, & &1.seen, :desc), s}
   end
 
@@ -52,6 +52,10 @@ defmodule TinyAxe.Limiter do
       c -> %{c | failures: c.failures + 1}
     end)}
   end
+
+  # Everything that comes through the relay counts as one address.
+  defp shown(:relay), do: "away from home"
+  defp shown(ip), do: ip |> :inet.ntoa() |> to_string()
 
   # A new minute starts every count again.
   defp roll(s) do

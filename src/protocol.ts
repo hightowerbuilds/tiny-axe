@@ -63,10 +63,11 @@ export type Request =
   | { kind: 'providers' };
 export type Reply =
   // local: the computer's name on the network, to find it by when its address changes. at: where it is now.
-  | { kind: 'ready'; host: string; features?: string[]; local?: string; at?: string }
+  // relay: where to reach it away from home, while that is on.
+  | { kind: 'ready'; host: string; features?: string[]; local?: string; at?: string; relay?: string }
   | { kind: 'answer'; text: string; thread: string }
   | { kind: 'started'; thread: string }
-  | { kind: 'sessions'; host: string; sessions: SessionInfo[]; local?: string }
+  | { kind: 'sessions'; host: string; sessions: SessionInfo[]; local?: string; relay?: string }
   // partial: the reply written so far while the agent works, from bridges that stream.
   | { kind: 'session'; thread: string; provider: ProviderId; turns: Turn[]; state: SessionState; pending?: string; partial?: string;
       error?: string; folder?: string; approval?: Approval; steps?: string[];
@@ -100,6 +101,20 @@ export function decodePair(code: string): Pair {
     throw new Error('Use the pairing code shown by the Tiny Axe bridge on your computer.');
   }
   return { address: m[1] + ':' + Number(m[2]), key: m[3]! };
+}
+
+function digest(text: string) {
+  return hex(nacl.hash(new TextEncoder().encode(text)).slice(0, 32));
+}
+
+// The computer's mailbox at the relay. Its name comes from the key but doesn't give it away.
+export function mailbox(key: string) {
+  return digest('tiny-axe relay mailbox ' + digest('tiny-axe relay token ' + key));
+}
+
+// Relays are always HTTPS, apart from one on this machine for the tests.
+export function relayAddress(url: string | undefined) {
+  return url && /^(https:\/\/[a-z0-9.-]+(:\d+)?|http:\/\/127\.0\.0\.1:\d+)$/i.test(url) ? url : undefined;
 }
 
 export function hex(bytes: Uint8Array) {

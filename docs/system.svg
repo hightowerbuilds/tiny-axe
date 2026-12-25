@@ -1,0 +1,78 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 940" font-family="'JetBrains Mono', Menlo, monospace">
+  <title>Tiny Axe system: the phone reaches the bridge on your Mac directly at home, or through a relay on Fly.io when away</title>
+  <defs>
+    <marker id="g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#87d787"/></marker>
+    <marker id="o" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#ff5f00"/></marker>
+    <style>
+      .h{font-size:24px;font-weight:700;fill:#f2f2f2} .t{font-size:18px;fill:#d0d0d0} .m{font-size:16px;fill:#a8a8a8}
+      .o{fill:#ff7a2e} .g{fill:#87d787} .box{fill:#2e2e2e;stroke:#5c5c5c;stroke-width:2} .in{fill:#383838;stroke:#5c5c5c;stroke-width:1.5}
+    </style>
+  </defs>
+  <rect width="1600" height="940" fill="#1f1f1f"/>
+  <text x="60" y="76" font-size="34" font-weight="700" fill="#ff7a2e">tiny-axe <tspan fill="#f2f2f2">system</tspan></text>
+  <g transform="translate(1010 66)">
+    <path d="M0 0H56" stroke="#87d787" stroke-width="4"/><text x="70" y="6" class="t">works today</text>
+    <path d="M260 0H316" stroke="#ff5f00" stroke-width="4" stroke-dasharray="10 8"/><text x="330" y="6" class="t">building next</text>
+  </g>
+
+  <!-- phone -->
+  <rect x="60" y="300" width="270" height="350" rx="30" class="box"/>
+  <text x="90" y="350" class="h">your iPhone</text>
+  <text x="90" y="400" class="t">prompts</text><text x="90" y="430" class="t">approvals</text>
+  <text x="90" y="460" class="t">dog ears</text><text x="90" y="490" class="t">pick a folder</text>
+  <path d="M90 530H300" stroke="#5c5c5c"/>
+  <text x="90" y="566" class="t g">holds the key</text>
+  <text x="90" y="596" class="m">from the pairing</text><text x="90" y="618" class="m">code you scan</text>
+
+  <!-- home route -->
+  <path d="M195 296V200H1090V252" fill="none" stroke="#87d787" stroke-width="4" marker-start="url(#g)" marker-end="url(#g)"/>
+  <text x="640" y="160" text-anchor="middle" class="h g">at home</text>
+  <text x="640" y="186" text-anchor="middle" class="m">straight over your Wi-Fi</text>
+
+  <!-- relay route -->
+  <rect x="490" y="370" width="300" height="250" rx="16" fill="#2e2e2e" stroke="#ff5f00" stroke-width="3" stroke-dasharray="12 9"/>
+  <text x="640" y="330" text-anchor="middle" class="h o">away from home</text>
+  <text x="640" y="356" text-anchor="middle" class="m">through the internet</text>
+  <text x="520" y="416" class="h">relay</text><text x="520" y="446" class="t">Fly.io · Elixir</text>
+  <path d="M520 470H760" stroke="#5c5c5c"/>
+  <text x="520" y="504" class="t">passes on sealed</text><text x="520" y="530" class="t">messages only</text>
+  <text x="520" y="568" class="t o">no key, no database</text><text x="520" y="594" class="m">can’t read anything</text>
+  <path d="M334 495H484" stroke="#ff5f00" stroke-width="4" stroke-dasharray="12 9" marker-end="url(#o)"/>
+  <text x="409" y="478" text-anchor="middle" class="m">HTTPS</text>
+  <text x="640" y="652" text-anchor="middle" class="m">phone and Mac both connect out to it,</text>
+  <text x="640" y="674" text-anchor="middle" class="m">so your router needs no changes</text>
+
+  <!-- mac -->
+  <rect x="850" y="256" width="690" height="430" rx="18" class="box"/>
+  <text x="1510" y="296" text-anchor="end" class="h">your Mac</text>
+  <text x="1510" y="320" text-anchor="end" class="m">on and awake</text>
+  <rect x="890" y="340" width="260" height="310" rx="12" class="in" style="stroke:#87d787;stroke-width:2.5"/>
+  <text x="914" y="380" class="h">bridge</text><text x="914" y="408" class="t">Elixir</text>
+  <path d="M914 428H1126" stroke="#5c5c5c"/>
+  <text x="914" y="460" class="t">runs sessions</text><text x="914" y="488" class="t">keeps history</text><text x="914" y="516" class="t">starts at login</text>
+  <path d="M914 538H1126" stroke="#5c5c5c"/>
+  <text x="914" y="572" class="t g">holds the key</text>
+  <text x="914" y="602" class="m">opens and seals</text><text x="914" y="624" class="m">every message</text>
+  <rect x="1240" y="340" width="270" height="86" rx="12" class="in"/>
+  <text x="1262" y="376" class="t" font-weight="700">tiny-axe-tui</text><text x="1262" y="404" class="m">set up and watch</text>
+  <rect x="1240" y="446" width="270" height="86" rx="12" class="in"/>
+  <text x="1262" y="482" class="t" font-weight="700">agents</text><text x="1262" y="510" class="m">Claude Codex Gemini</text>
+  <rect x="1240" y="564" width="270" height="86" rx="12" class="in"/>
+  <text x="1262" y="600" class="t" font-weight="700">your folders</text><text x="1262" y="628" class="m">code, git, tools</text>
+  <path d="M1236 383H1156" stroke="#87d787" stroke-width="3.5" marker-start="url(#g)" marker-end="url(#g)"/>
+  <path d="M1154 489H1234" stroke="#87d787" stroke-width="3.5" marker-end="url(#g)"/>
+  <path d="M1375 534V560" stroke="#87d787" stroke-width="3.5" marker-end="url(#g)"/>
+
+  <path d="M886 495H796" stroke="#ff5f00" stroke-width="4" stroke-dasharray="12 9" marker-end="url(#o)"/>
+
+  <!-- providers -->
+  <rect x="1240" y="760" width="300" height="110" rx="16" class="box"/>
+  <text x="1264" y="798" class="t" font-weight="700">AI companies</text>
+  <text x="1264" y="826" class="m">Anthropic OpenAI Google</text>
+  <text x="1264" y="850" class="m">on your subscriptions</text>
+  <path d="M1514 489H1526V756" fill="none" stroke="#87d787" stroke-width="3.5" marker-end="url(#g)"/>
+
+  <rect x="60" y="760" width="1120" height="110" rx="16" fill="none" stroke="#5c5c5c" stroke-width="1.5"/>
+  <text x="90" y="804" class="t"><tspan font-weight="700" fill="#f2f2f2">Same sealed messages on both routes.</tspan> Only your phone and your Mac can open them.</text>
+  <text x="90" y="840" class="t">Agents, code, history and sign-ins stay on your Mac. Only the relay is hosted.</text>
+</svg>

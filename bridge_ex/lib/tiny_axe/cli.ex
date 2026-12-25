@@ -11,7 +11,7 @@ defmodule TinyAxe.CLI do
   `--folders` lists them. These update
   the saved list and exit; a bridge that is already running sees the change at once.
 
-  Environment: `TINY_AXE_HOST`, `TINY_AXE_PORT` (default 8787), `TINY_AXE_NAME`,
+  Environment: `TINY_AXE_RELAY` (another relay, or empty for none), `TINY_AXE_HOST`, `TINY_AXE_PORT` (default 8787), `TINY_AXE_NAME`,
   `TINY_AXE_HOME` (default `~/.tiny-axe`) and `TINY_AXE_FAKE=1`, which swaps in stand-in
   agents for the phone tests.
   """
@@ -81,6 +81,7 @@ defmodule TinyAxe.CLI do
     # An address chosen by hand stays.
     look = if System.get_env("TINY_AXE_HOST"), do: nil, else: &local_ip/0
     {:ok, _} = Bridge.watch(TinyAxe.Main, address: ip, port: port, local: &TinyAxe.Network.local_name/0, look: look, moved: started)
+    if url = TinyAxe.Relay.url(), do: {:ok, _} = Bridge.reach_out(TinyAxe.Main, url)
     IO.puts("Tiny Axe bridge on #{name} (#{ip}:#{port})")
 
     cond do

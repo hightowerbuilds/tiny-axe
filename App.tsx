@@ -12,7 +12,8 @@ import History from './src/History';
 import DogEars from './src/DogEars';
 import Settings from './src/Settings';
 import { colors as c, fonts as f, vibrate } from './src/theme';
-import { addComputer, keyOf, learn, loadComputers, moveComputer, reach, removeComputer, saveComputers, type Computers } from './src/client';
+import { addComputer, ask as askComputer, learn, loadComputers, moveComputer, removeComputer, saveComputers, type Computers } from './src/client';
+import { isAway } from './src/route';
 import { decodePair } from './src/protocol';
 import type { Folder, Pair, ProviderStatus, Request, SessionInfo } from './src/protocol';
 import type { OpenSession } from './src/sessions';
@@ -53,6 +54,7 @@ function Shell() {
   const [sessions, setSessions] = useState<SessionInfo[]>([]);
   const [host, setHost] = useState('');
   const [online, setOnline] = useState<boolean | null>(null);
+  const [away, setAway] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [providers, setProviders] = useState<ProviderStatus[] | null>(null);
@@ -83,8 +85,7 @@ function Shell() {
     const controller = new AbortController();
     inflight.current.add(controller);
     try {
-      const local = saved.current.list.find(x => keyOf(x.code) === target.key)?.local;
-      const reply = await reach(target, local, body, controller,
+      const reply = await askComputer(saved.current, target, body, controller,
         address => store(moveComputer(saved.current, target.key, address)));
       // The key is the computer: its address may have changed on the way.
       return current.current?.key === target.key ? reply : null;
@@ -102,9 +103,10 @@ function Shell() {
       setSessions(reply.sessions);
       setHost(reply.host);
       // The computer's own names keep the saved list up to date.
-      const next = current.current && learn(saved.current, current.current.key, reply.host, reply.local);
+      const next = current.current && learn(saved.current, current.current.key, reply.host, reply.local, reply.relay);
       if (next && next !== saved.current) void store(next);
       setOnline(true);
+      setAway(!!current.current && isAway(current.current.key));
       setError('');
     } catch (err) {
       setOnline(false);
@@ -195,7 +197,7 @@ function Shell() {
   const activeName = host || computers.list.find(x => x.code === computers.active)?.name;
   const status = !pair ? { color: c.faint, text: 'signed out' }
     : online === false ? { color: c.red, text: 'offline' }
-    : online ? { color: c.green, text: 'online' } : { color: c.amber, text: 'connecting' };
+    : online ? { color: c.green, text: away ? 'online · away' : 'online' } : { color: c.amber, text: 'connecting' };
   return (
     <SafeAreaView style={s.page} edges={['top', 'bottom', 'left', 'right']}>
       <Pressable style={s.status} accessibilityRole="button" disabled={!!open}

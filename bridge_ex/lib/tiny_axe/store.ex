@@ -25,8 +25,12 @@ defmodule TinyAxe.Store do
   def remove_folder(store, path), do: GenServer.call(store, {:remove_folder, path})
 
   @doc "The folder new sessions start in unless you pick another: where the terminal app was last opened, or nil."
-  def start_folder(store), do: GenServer.call(store, :start_folder)
-  def set_start_folder(store, path), do: GenServer.call(store, {:set_start_folder, path})
+  def start_folder(store), do: setting(store, "start_folder")
+  def set_start_folder(store, path), do: put_setting(store, "start_folder", path)
+
+  @doc "A saved choice, or nil."
+  def setting(store, name), do: GenServer.call(store, {:setting, name})
+  def put_setting(store, name, value), do: GenServer.call(store, {:put_setting, name, value})
 
   @doc "Records a decision on a tool call: who allowed or denied what, and when."
   def audit(store, entry), do: GenServer.call(store, {:audit, entry})
@@ -144,12 +148,12 @@ defmodule TinyAxe.Store do
     {:reply, Enum.map(rows, fn [id, path, name, ask] -> %{id: id, path: path, name: name, ask: ask == 1} end), db}
   end
 
-  def handle_call(:start_folder, _from, db) do
-    {:reply, db |> all("SELECT value FROM settings WHERE name = 'start_folder'", []) |> List.flatten() |> List.first(), db}
+  def handle_call({:setting, name}, _from, db) do
+    {:reply, db |> all("SELECT value FROM settings WHERE name = ?1", [name]) |> List.flatten() |> List.first(), db}
   end
 
-  def handle_call({:set_start_folder, path}, _from, db) do
-    run(db, "INSERT INTO settings (name, value) VALUES ('start_folder', ?1) ON CONFLICT (name) DO UPDATE SET value = ?1", [path])
+  def handle_call({:put_setting, name, value}, _from, db) do
+    run(db, "INSERT INTO settings (name, value) VALUES (?1, ?2) ON CONFLICT (name) DO UPDATE SET value = ?2", [name, value])
     {:reply, :ok, db}
   end
 

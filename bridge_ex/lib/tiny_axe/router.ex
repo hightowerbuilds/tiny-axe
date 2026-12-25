@@ -33,21 +33,32 @@ defmodule TinyAxe.Router do
         send_resp(conn, 429, "")
 
       true ->
-        handle(conn, ctx)
+        case read(conn) do
+          {:ok, wire, conn} -> {status, body} = opened(ctx, wire, conn.remote_ip); send_resp(conn, status, body)
+          {:too_big, conn} -> send_resp(conn, 413, "")
+          :error -> send_resp(conn, 401, "")
+        end
     end
   end
 
-  defp handle(conn, ctx) do
-    with {:ok, wire, conn} <- read(conn),
-         {:ok, nonce, %{"type" => "request", "time" => time} = packet} <- Protocol.open(wire, ctx.key),
+  @doc "Answers a sealed message that came another way than this route: `{status, sealed answer}`."
+  def answer(ctx, wire, from) do
+    cond do
+      TinyAxe.Limiter.check(ctx.limiter, from) == :limited -> {429, ""}
+      byte_size(wire) > @max_body -> {413, ""}
+      true -> opened(ctx, wire, from)
+    end
+  end
+
+  defp opened(ctx, wire, from) do
+    with {:ok, nonce, %{"type" => "request", "time" => time} = packet} <- Protocol.open(wire, ctx.key),
          :ok <- Replay.check(ctx.replay, nonce, time) do
       # The computer's own screen speaks this protocol too, and isn't a phone.
-      unless match?(%{"from" => "computer"}, packet["body"]), do: TinyAxe.Limiter.seen(ctx.limiter, conn.remote_ip)
+      unless match?(%{"from" => "computer"}, packet["body"]), do: TinyAxe.Limiter.seen(ctx.limiter, from)
       body = dispatch(ctx, packet["body"])
-      send_resp(conn, 200, Protocol.seal(%{type: "reply", requestId: nonce, body: body}, ctx.key))
+      {200, Protocol.seal(%{type: "reply", requestId: nonce, body: body}, ctx.key)}
     else
-      {:too_big, conn} -> send_resp(conn, 413, "")
-      _ -> TinyAxe.Limiter.failed(ctx.limiter, conn.remote_ip); send_resp(conn, 401, "")
+      _ -> TinyAxe.Limiter.failed(ctx.limiter, from); {401, ""}
     end
   end
 
@@ -63,10 +74,12 @@ defmodule TinyAxe.Router do
     do: %{kind: "ready", host: ctx.host,
       features: ["sessions", "providers", "background", "folders", "approvals", "history", "rename", "dogears", "browse", "activity"]}
       |> Map.merge(TinyAxe.Network.about(ctx.name))
+      |> maybe(:relay, TinyAxe.Relay.for_phones(ctx.name))
 
   defp dispatch(ctx, %{"kind" => "sessions"}),
     do: %{kind: "sessions", host: ctx.host, sessions: summaries(ctx, Sessions.list(ctx))}
       |> maybe(:local, TinyAxe.Network.about(ctx.name)[:local])
+      |> maybe(:relay, TinyAxe.Relay.for_phones(ctx.name))
 
   # Sessions moved to History: the same summaries, with `ended`, when each was moved there.
   defp dispatch(ctx, %{"kind" => "history"}),
@@ -164,6 +177,13 @@ defmodule TinyAxe.Router do
     %{kind: "activity", host: ctx.host, sessions: summaries(ctx, list), phones: TinyAxe.Limiter.phones(ctx.limiter),
       audit: TinyAxe.Store.recent_audit(ctx.store, 30)}
     |> maybe(:session, if(is_pid(pid), do: activity(ctx, safe(fn -> Session.peek(pid) end))))
+    |> maybe(:relay, with(%{} = relay <- TinyAxe.Relay.about(ctx.name), do: Map.take(relay, [:on, :state])))
+  end
+
+  # Whether phones can reach this computer away from home.
+  defp dispatch(ctx, %{"kind" => "relay", "on" => on}) when is_boolean(on) do
+    if TinyAxe.Relay.turn(ctx.name, on) == :ok,
+      do: %{kind: "relay", on: on}, else: error("This bridge has no relay.")
   end
 
   # Looking for a project folder on this computer, and opening one for agents. `ask: false` is

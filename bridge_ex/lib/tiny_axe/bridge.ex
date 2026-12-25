@@ -49,6 +49,9 @@ defmodule TinyAxe.Bridge do
   @doc "Starts `TinyAxe.Network` for this bridge, once its address and port are known."
   def watch(name, opts), do: Supervisor.start_child(name, {TinyAxe.Network, [bridge: name] ++ opts})
 
+  @doc "Connects this bridge to the relay at `url`, so phones reach it away from home (`TinyAxe.Relay`)."
+  def reach_out(name, url), do: Supervisor.start_child(name, {TinyAxe.Relay, bridge: name, url: url})
+
   @doc "Moves the listener to another address. Everything else keeps running."
   def listen(name, address, port) do
     {:ok, ip} = address |> String.to_charlist() |> :inet.parse_ipv4strict_address()

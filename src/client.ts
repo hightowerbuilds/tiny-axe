@@ -1,14 +1,16 @@
 import { getRandomBytesAsync } from 'expo-crypto';
 import * as SecureStore from 'expo-secure-store';
 import { Platform } from 'react-native';
-import { decodePair, open, seal, type Pair, type Request } from './protocol';
+import { decodePair, mailbox, open, relayAddress, seal, type Pair, type Request } from './protocol';
+import { NotThere, reach } from './route';
 
 const OLD_PAIR = 'tinyaxe.pair.v1';
 const COMPUTERS = 'tinyaxe.computers.v1';
 
 // Every computer this phone has signed in to. The pairing code holds its address and key.
 // local is its name on the network (studio.local), to find it by when its address changes.
-export type Computer = { code: string; name: string; local?: string };
+// relay is where to reach it away from home.
+export type Computer = { code: string; name: string; local?: string; relay?: string };
 export type Computers = { list: Computer[]; active: string | null };
 
 // Keychain only exists on iPhone. In a browser preview, computers last until the page reloads.
@@ -64,75 +66,58 @@ export function moveComputer(all: Computers, key: string, address: string): Comp
 }
 
 // What the computer said about itself. Returns the same object when nothing is new.
-export function learn(all: Computers, key: string, name: string, local?: string): Computers {
+export function learn(all: Computers, key: string, name: string, local?: string, relay?: string): Computers {
   const now = all.list.find(c => keyOf(c.code) === key);
   const known = local && /^[a-z0-9][a-z0-9-]{0,62}\.local$/i.test(local) ? local : now?.local;
-  if (!now || (now.name === name && now.local === known)) return all;
-  return { ...all, list: all.list.map(c => c === now ? { ...c, name, ...(known ? { local: known } : {}) } : c) };
+  // Turned off on the computer, it goes away here too.
+  const away = relayAddress(relay);
+  if (!now || (now.name === name && now.local === known && now.relay === away)) return all;
+  return { ...all, list: all.list.map(c => c === now ? { ...c, name, local: known, relay: away } : c) };
 }
 
-export class Unreachable extends Error {}
-
-const QUIET_MS = 3000;
-const looking = new Map<string, Promise<string | null>>();
-
-// Asks for the computer by name. The answer is sealed with its key, so nothing else can give one.
-function locate(pair: Pair, local: string) {
-  let search = looking.get(pair.key);
-  if (!search) {
-    const there = { address: local + ':' + pair.address.split(':')[1], key: pair.key };
-    search = exchange(there, { kind: 'ping' }, new AbortController())
-      .then(reply => reply.kind === 'ready' && reply.at ? reply.at : null, () => null)
-      .finally(() => looking.delete(pair.key));
-    looking.set(pair.key, search);
-  }
-  return search;
-}
-
-// Sends a request, and when the computer's address stays quiet looks for it by name. If it has
-// moved, `moved` gets the new address and the request goes there.
-export async function reach(pair: Pair, local: string | undefined, body: Request, controller: AbortController, moved: (address: string) => Promise<void>) {
-  if (!local) return exchange(pair, body, controller);
-  const first = new AbortController();
-  controller.signal.addEventListener('abort', () => first.abort());
-  const reply = exchange(pair, body, first);
-  const quiet = await Promise.race([
-    reply.then(() => false, err => err instanceof Unreachable),
-    new Promise<boolean>(resolve => setTimeout(() => resolve(true), QUIET_MS)),
-  ]);
-  if (!quiet || controller.signal.aborted) return reply;
-  const address = await Promise.race([locate(pair, local), reply.then(() => null, () => locate(pair, local))]);
-  if (!address || address === pair.address || controller.signal.aborted) return reply;
-  first.abort();
-  reply.catch(() => {});
-  await moved(address);
-  // A prompt may have arrived just before the change, so it is never sent twice.
-  if (body.kind === 'chat') throw new Error('Your computer has a new address, and this phone found it. Check the session, then send again if it isn’t there.');
-  return exchange({ address, key: pair.key }, body, controller);
-}
-
-export async function exchange(pair: Pair, body: Request, controller: AbortController) {
-  const wire = seal({ type: 'request', time: Date.now(), body }, pair.key, await getRandomBytesAsync(24));
+// Sends one sealed request to a URL and opens the answer.
+export async function post(url: string, key: string, body: Request, controller: AbortController) {
+  const away = url.includes('/v1/m/');
+  const wire = seal({ type: 'request', time: Date.now(), body }, key, await getRandomBytesAsync(24));
   const quick = body.kind !== 'chat' || body.background;
   const timeout = setTimeout(() => controller.abort(), body.kind === 'ping' ? 8000 : quick ? 20000 : 180000);
   try {
-    let res: Response;
+    let status: number;
+    let text: string;
     try {
-      res = await fetch('http://' + pair.address + '/v1/chat', {
+      const res = await fetch(url, {
         method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: wire, signal: controller.signal,
       });
+      status = res.status;
+      text = await res.text();
     } catch {
-      throw new Unreachable(controller.signal.aborted ? 'Request stopped. Check your computer before retrying.'
+      throw new NotThere(controller.signal.aborted ? 'Request stopped. Check your computer before retrying.'
+        : away ? 'Can’t reach your computer. Check this phone’s connection.'
         : 'Can’t reach your computer. Check Wi-Fi and that the Tiny Axe bridge is running.');
     }
-    if (res.status === 401) throw new Error('Sign in to this computer again and check that both clocks are right.');
-    if (res.status === 429) throw new Error('Your computer is turning away requests for a minute after too many failed ones. Try again shortly.');
-    if (!res.ok) throw new Error('The Tiny Axe bridge isn’t answering. Check the pairing code.');
-    const { packet } = open(await res.text(), pair.key);
-    if (packet.type !== 'reply' || packet.requestId !== wire.slice(0, 48)) throw new Error('Unexpected response from your computer.');
+    if (status === 401) throw new Error('Sign in to this computer again and check that both clocks are right.');
+    if (status === 429) throw new Error('Your computer is turning away requests for a minute after too many. Try again shortly.');
+    if (away && status === 413) throw new Error('That is too long to send away from home.');
+    if (away && status !== 200) throw new NotThere('Your computer isn’t connected. Check that it’s on, awake and online, and that Tiny Axe is running.');
+    if (status !== 200) throw new NotThere('The Tiny Axe bridge isn’t answering. Check the pairing code.');
+    let packet;
+    // On another network, something else may have the computer's address.
+    try { packet = open(text, key).packet; } catch { throw new NotThere('This computer no longer knows this phone. Pair it again.'); }
+    if (packet.type !== 'reply' || packet.requestId !== wire.slice(0, 48)) throw new NotThere('Unexpected response from your computer.');
     if (packet.body.kind === 'error') throw new Error(packet.body.message);
     return packet.body;
   } finally {
     clearTimeout(timeout);
   }
+}
+
+export function exchange(pair: Pair, body: Request, controller: AbortController) {
+  return post('http://' + pair.address + '/v1/chat', pair.key, body, controller);
+}
+
+// Sends a request to a saved computer, at home or away.
+export function ask(all: Computers, pair: Pair, body: Request, controller: AbortController, moved: (address: string) => Promise<void>) {
+  const saved = all.list.find(c => keyOf(c.code) === pair.key);
+  const place = { ...pair, local: saved?.local, relay: saved?.relay && saved.relay + '/v1/m/' + mailbox(pair.key) };
+  return reach(place, body, controller, (url, message, c) => post(url, pair.key, message, c), moved);
 }
