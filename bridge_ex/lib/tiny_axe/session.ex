@@ -88,7 +88,8 @@ defmodule TinyAxe.Session do
     %{agents: agents, tasks: tasks} = s.ctx
     agent = Map.fetch!(agents, s.session.provider)
     cli = s.session.cli
-    task = Task.Supervisor.async_nolink(tasks, fn -> TinyAxe.Agent.run(agent, text, cli, me, %{folder: folder}) end)
+    opts = %{folder: folder, full: folder != nil and full_access?(s)}
+    task = Task.Supervisor.async_nolink(tasks, fn -> TinyAxe.Agent.run(agent, text, cli, me, opts) end)
     s = %{s | job: %{task: task, os_pid: nil, text: text, waiter: waiter, partial: nil, folder: folder, approvals: [], steps: []}}
     {:reply, :ok, change(s, %{state: "working", pending: text, error: nil, updated: now()})}
   end
@@ -150,6 +151,13 @@ defmodule TinyAxe.Session do
     {:noreply, %{s | job: %{job | steps: Enum.take(job.steps ++ [line], -40)}}}
   end
 
+  # Something an agent with full access did without asking.
+  def handle_info({:agent_did, pid, tool, input}, %{job: %{task: %{pid: pid}} = job} = s) do
+    Store.audit(s.ctx.store, %{session: s.session.id, folder: job.folder, tool: tool,
+      summary: TinyAxe.Agents.Approvals.describe(tool, input, job.folder).summary, allowed: true, auto: true})
+    {:noreply, s}
+  end
+
   # Nobody answered in time, so the Runner denied it.
   def handle_info({:agent_approval_closed, pid, id}, %{job: %{task: %{pid: pid}} = job} = s) do
     s = %{s | job: %{job | approvals: Enum.reject(job.approvals, &(&1.id == id))}}
@@ -160,10 +168,9 @@ defmodule TinyAxe.Session do
   # The agent wants to use a tool and waits until the phone answers.
   def handle_info({:agent_approval, pid, request}, %{job: %{task: %{pid: pid}} = job} = s) do
     request = Map.merge(request, TinyAxe.Agents.Approvals.describe(request.tool, request.input, job.folder))
-    folder = Enum.find(Store.folders(s.ctx.store), &(&1.id == Map.get(s.session, :folder)))
 
-    if folder && folder.ask == false do
-      # This folder is set on the computer to run without asking; the call is still logged.
+    if full_access?(s) do
+      # Agents have full access to this folder; the call is still logged.
       send(request.reply, {:approval_answer, request.id, true, nil})
       Store.audit(s.ctx.store, %{session: s.session.id, folder: job.folder, tool: request.tool,
         summary: request.summary, allowed: true, auto: true})
@@ -235,6 +242,11 @@ defmodule TinyAxe.Session do
     Task.Supervisor.terminate_child(s.ctx.tasks, job.task.pid)
     Process.demonitor(job.task.ref, [:flush])
     s
+  end
+
+  defp full_access?(s) do
+    folder = Enum.find(Store.folders(s.ctx.store), &(&1.id == Map.get(s.session, :folder)))
+    folder != nil and folder.ask == false
   end
 
   defp change(s, fields) do

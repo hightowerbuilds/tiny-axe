@@ -15,7 +15,7 @@ which agents are signed in on each.
 **Dog ears.** Tap the small axe beside any part of a reply to save it, and tap it again to take
 it back. The **dog ears** tab lists what you saved on that computer: add headings and move
 pieces under them to build an outline, copy one piece or the whole outline, or open the chat at
-that piece. Code and text meant for copying have a **copy** button, and links open in Chrome
+that piece. The axe at the top of a chat counts its dog ears and opens just those. Code and text meant for copying have a **copy** button, and links open in Chrome
 (or your default browser if Chrome isn't installed).
 
 ## Develop with hot reload
@@ -133,17 +133,24 @@ fails too often (for example by guessing at the code), is turned away for a
 minute. The phone stores codes in the iPhone Keychain. Addresses, timing and
 message lengths remain visible on the network.
 
-**Project folders.** Agents only chat until you allow a folder on the
-computer. Then **+ new** asks where the agent should work. In a folder, the
-agent reads and searches on its own, but every edit and command (and, for
-Claude Code, every web fetch) waits for **allow** or **deny** on the phone, and
-the session shows under **needs you** until you answer. While it works, the
-session lists what the agent is doing: the files it reads, the commands it
-runs and the files it changes. **allow** asks for
-Face ID first (or your passcode); **deny** doesn't. Each answer is logged
-in the bridge's database. Codex runs there without your own MCP servers and
-apps, so nothing it does skips the phone. Claude Code's approvals need Node.js
-on the computer.
+**Project folders.** **+ new** asks which agent, then where it should work: a folder you used
+before, **choose a folder** to find any other in your home folder on that computer, or **just
+chat**, with no folder and no tools. Hidden folders and `~/Library` can't be opened. Two choices
+sit above the list:
+
+- **full access** (the usual one): the agent edits files, runs any command, installs packages and
+  uses the network without asking, for up to two hours a message. It can do whatever you can do
+  in a terminal on that computer, outside the folder too. Turning it on for a folder asks for
+  Face ID (or your passcode).
+- **ask first**: the agent reads on its own, and every edit and command waits for **allow** or
+  **deny** on the phone. The session shows under **needs you** until you answer. **allow** asks
+  for Face ID; **deny** doesn't.
+
+The choice belongs to the folder, so it covers every session there. While an agent works, the
+session lists what it is doing. Approvals and what agents do with full access are logged in the
+bridge's database. Your own MCP servers and connectors (mail, banking and so on) stay off for
+Claude Code and Codex. Claude Code in a folder needs Node.js on the computer. On the
+computer, `npm run bridge -- --allow`, `--trust`, `--remove` and `--folders` manage the same list.
 
 For plain chat, sending passes the reviewed text to the computer. The bridge runs the agent in
 `~/.tiny-axe/scratch`: Claude Code with tools and customizations disabled,

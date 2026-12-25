@@ -11,6 +11,7 @@ defmodule TinyAxe.Agents.Google do
   third-party interfaces. It reads on its own; each file change and command it asks permission
   for waits for the phone. No sandbox there: every command already needs your OK, and in the
   sandbox an approved command that writes (even `git add`) fails and asks again outside it.
+  With full access to the folder the session says yes to each of those itself, and logs it.
   A resumed conversation replays its history first, which is skipped.
   """
   @behaviour TinyAxe.Agent
@@ -26,10 +27,10 @@ defmodule TinyAxe.Agents.Google do
   @impl true
   def run(prompt, cli, session, opts \\ %{})
 
-  def run(prompt, cli, session, %{folder: folder}) when is_binary(folder) do
+  def run(prompt, cli, session, %{folder: folder} = opts) when is_binary(folder) do
     turn = %{prompt: Phone.first(prompt, cli), cli: cli, folder: folder}
 
-    Runner.run(%{exe: Runner.find("agy"), args: ["acp"], rpc: true, cd: folder, timeout: Runner.folder_timeout(),
+    Runner.run(%{exe: Runner.find("agy"), args: ["acp"], rpc: true, cd: folder, timeout: Runner.folder_timeout(opts[:full] == true),
       handle: &acp(&1, &2, turn), finish: &acp_finish/2,
       input: rpc(1, "initialize", %{protocolVersion: 1, clientInfo: %{name: "tiny-axe", version: "1"},
         clientCapabilities: %{fs: %{readTextFile: false, writeTextFile: false}, terminal: false}}) <> "\n"},

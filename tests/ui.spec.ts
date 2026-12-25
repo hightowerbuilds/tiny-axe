@@ -5,7 +5,7 @@ import { once } from 'node:events';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createBridge } from '../bridge/server.ts';
@@ -118,6 +118,7 @@ async function open(page: Page) {
   await expect(page.getByText('▸ Test Mac')).toBeVisible();
   await page.getByRole('button', { name: 'New session' }).tap();
   await page.getByRole('button', { name: 'Claude', exact: true }).tap();
+  if (elixir) await page.getByLabel('Just chat, no folder').tap();
   await expect(page.getByLabel('Message Claude')).toBeVisible();
 }
 
@@ -221,6 +222,7 @@ test.describe('sessions', () => {
     await page.getByLabel('Sessions', { exact: true }).tap();
     await page.getByRole('button', { name: 'New session' }).tap();
     await page.getByRole('button', { name: 'Codex', exact: true }).tap();
+    if (elixir) await page.getByLabel('Just chat, no folder').tap();
     await expect(page.getByLabel('Message Codex')).toBeInViewport();
     await expect(page.getByLabel('Send', { exact: true })).toBeInViewport();
   });
@@ -255,7 +257,8 @@ test('Claude works in a project folder and asks before each edit', async ({ page
   await page.getByRole('button', { name: 'New session' }).tap();
   await page.getByRole('button', { name: 'Claude', exact: true }).tap();
   await expect(page.getByText('where should claude work?')).toBeVisible();
-  await expect(page.getByText('each after your OK')).toBeVisible();
+  await page.getByRole('radio', { name: 'ask first' }).tap();
+  await expect(page.getByText('waits for your OK')).toBeVisible();
   await page.getByRole('button', { name: 'Work in garden' }).tap();
   await expect(page.getByText(/● claude · garden/)).toBeVisible();
 
@@ -287,7 +290,8 @@ test('Codex asks before editing in a project folder too', async ({ page }) => {
   await pair(page, studio);
   await page.getByRole('button', { name: 'New session' }).tap();
   await page.getByRole('button', { name: 'Codex', exact: true }).tap();
-  await expect(page.getByText('Codex can read the folder on its own')).toBeVisible();
+  await page.getByRole('radio', { name: 'ask first' }).tap();
+  await expect(page.getByText('Codex reads on its own')).toBeVisible();
   await page.getByRole('button', { name: 'Work in garden' }).tap();
   await expect(page.getByText(/● codex · garden/)).toBeVisible();
   const box = page.getByLabel('Message Codex');
@@ -360,8 +364,12 @@ test('dog-ear pieces of a reply, build an outline from them, and jump back to th
   await page.getByRole('button', { name: 'Remove dog ear: filler 3', exact: true }).tap();
   await expect(page.getByRole('button', { name: 'Dog-ear: filler 3', exact: true })).toBeVisible();
 
-  await page.getByLabel('Back to sessions').tap();
-  await page.getByLabel('Dog ears', { exact: true }).tap();
+
+  // The axe at the top counts this chat's dog ears and opens them.
+  await page.getByRole('button', { name: '2 dog ears from this chat' }).tap();
+  await expect(page.getByLabel(/^Open in chat: Water the tomatoes daily\., from garden/)).toBeVisible();
+  await expect(page.getByLabel(/^Move up/)).toHaveCount(0);
+  await page.getByLabel('Show all dog ears').tap();
   await expect(page.getByText('Water the tomatoes daily.', { exact: true })).toBeVisible();
   await page.getByLabel('Add a heading').tap();
   await page.getByLabel('Heading', { exact: true }).fill('Chores');
@@ -378,10 +386,11 @@ test('dog-ear pieces of a reply, build an outline from them, and jump back to th
   await page.getByLabel('Confirm removing: - hoe - rake').tap();
   await expect(page.getByText('rake', { exact: true })).toHaveCount(0);
 
-  await page.getByLabel('Open in chat: Water the tomatoes daily.').tap();
+  await page.getByLabel(/^Open in chat: Water the tomatoes daily\./).tap();
   await expect(page.getByLabel('Message Claude')).toBeVisible();
   await expect(page.getByText('Water the tomatoes daily.', { exact: true })).toBeInViewport();
   await expect(page.getByText('filler 39', { exact: true })).not.toBeInViewport();
+  await expect(page.getByRole('button', { name: '1 dog ear from this chat' })).toBeVisible();
   await page.getByLabel('Back to dog ears').tap();
   await expect(page.getByRole('heading', { name: 'Chores' })).toBeVisible();
 });
@@ -395,4 +404,33 @@ test('code and text to copy have copy buttons, and web addresses are links', asy
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('npm test');
   await page.getByRole('button', { name: 'Copy: Dear Sam' }).tap();
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('Dear Sam, the roof is done.');
+});
+
+test('choose any folder in the home folder, with full access, and the agent works without asking', async ({ page }) => {
+  test.skip(!elixir, 'Only the Elixir bridge has project folders.');
+  const root = mkdtempSync(join(homedir(), 'tiny-axe-ui-'));
+  homes.push(root);
+  mkdirSync(join(root, 'orchard', '.git'), { recursive: true });
+  const name = root.split('/').at(-1)!;
+  await open(page);
+  await page.getByLabel('Back to sessions').tap();
+  await page.getByRole('button', { name: 'New session' }).tap();
+  await page.getByRole('button', { name: 'Claude', exact: true }).tap();
+  await expect(page.getByRole('radio', { name: 'full access' })).toBeChecked();
+  await page.getByLabel('Choose a folder').tap();
+  await expect(page.getByText('Open a folder to work in it.')).toBeVisible();
+  await page.getByLabel('Look in ' + name).tap();
+  await expect(page.getByText('project ›')).toBeVisible();
+  await page.getByLabel('Look in orchard').tap();
+  await expect(page.getByText('No folders in here.')).toBeVisible();
+  await page.getByLabel(`Work here, in ~/${name}/orchard`).tap();
+  await expect(page.getByText(/● claude · orchard/)).toBeVisible();
+  await say(page, 'edit the readme');
+  await expect(page.getByText('Edited README.md', { exact: true })).toBeVisible({ timeout: 10000 });
+
+  // It is remembered for the next session.
+  await page.getByLabel('Back to sessions').tap();
+  await page.getByRole('button', { name: 'New session' }).tap();
+  await page.getByRole('button', { name: 'Claude', exact: true }).tap();
+  await expect(page.getByLabel('Work in orchard, has full access')).toBeVisible();
 });

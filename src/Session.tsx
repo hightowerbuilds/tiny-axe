@@ -4,6 +4,7 @@ import {
   TextInput, View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import Axe from './Axe';
 import Markdown, { type Box } from './Markdown';
 import { confirmOwner } from './owner';
 import Thinking from './Thinking';
@@ -20,12 +21,14 @@ type Props = {
   onBack: () => void;
   // After the session moved to History.
   onClosed: () => void;
+  // Shows the pieces dog-eared from this chat.
+  onDogEars: (thread: string, title: string) => void;
 };
 
 // While an agent works the phone checks every second, so its reply appears as it's written.
 const POLL_MS = 1000;
 
-export default function Session({ ask, session, haptics, onBack, onClosed }: Props) {
+export default function Session({ ask, session, haptics, onBack, onClosed, onDogEars }: Props) {
   const insets = useSafeAreaInsets();
   const [draft, setDraft] = useState('');
   const [turns, setTurns] = useState<Turn[]>([]);
@@ -121,7 +124,7 @@ export default function Session({ ask, session, haptics, onBack, onClosed }: Pro
     }
   }
 
-  const saved = useMemo(() => new Set(dogears?.filter(d => d.kind === 'clip' && d.thread === thread.current).map(d => d.text)), [dogears]);
+  const saved = useMemo(() => new Set(dogears?.filter(d => d.kind === 'clip' && d.thread === thread.current).map(d => d.text)), [dogears, turns]);
   async function axe(source: string) {
     const id = thread.current;
     if (!id || axing.current) return;
@@ -291,6 +294,13 @@ export default function Session({ ask, session, haptics, onBack, onClosed }: Pro
           <Text numberOfLines={1} style={[s.agent, { color: providerColor[session.provider] }]}>
             ● {agent.toLowerCase()}{folder.current ? <Text style={{ color: c.soft }}> · {folder.current}</Text> : null}
           </Text>
+          {dogears && !!thread.current && <Pressable accessibilityRole="button" hitSlop={8}
+            accessibilityLabel={`${saved.size} dog ${saved.size === 1 ? 'ear' : 'ears'} from this chat`}
+            onPress={() => { feedback('tick'); Keyboard.dismiss(); onDogEars(thread.current!, title); }}
+            style={({ pressed }) => [s.ears, pressed && { backgroundColor: c.raised }]}>
+            <Axe on={saved.size > 0} />
+            <Text style={[s.earCount, saved.size > 0 && { color: c.text }]}>{saved.size}</Text>
+          </Pressable>}
         </View>
         <View style={s.bar}>
           {state && <StateGlyph state={state} />}
@@ -414,7 +424,9 @@ const s = StyleSheet.create({  flex: { flex: 1 },
   bar: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 30 },
   back: { paddingVertical: 4, marginRight: 'auto' },
   backText: { fontFamily: f.medium, fontSize: 13, color: c.muted },
-  agent: { fontFamily: f.medium, fontSize: 13 },
+  agent: { flexShrink: 1, fontFamily: f.medium, fontSize: 13 },
+  ears: { flexDirection: 'row', alignItems: 'center', gap: 7, minHeight: 30, paddingHorizontal: 9, borderWidth: 1, borderColor: c.line, borderRadius: 6 },
+  earCount: { fontFamily: f.strong, fontSize: 13, color: c.muted },
   title: { flex: 1, fontFamily: f.strong, fontSize: 15, color: c.text },
   rename: { borderBottomWidth: 1, borderBottomColor: c.orange, paddingVertical: 2 },
   times: { fontFamily: f.regular, fontSize: 12, color: c.muted, marginLeft: 24, marginTop: -4 },

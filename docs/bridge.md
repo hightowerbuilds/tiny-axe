@@ -140,7 +140,7 @@ A session in History refuses new messages until it is restored. `rename {thread,
 `title`, `updated` and, in History, `ended`. The phone checks a working session every second; `session`
 carries `partial` while the agent writes and `approval` while it waits for you.
 `ready.features` lists what the bridge supports (`sessions`, `providers`, `background`,
-`folders`, `approvals`, `history`, `rename`, `dogears`).
+`folders`, `approvals`, `history`, `rename`, `dogears`, `browse`).
 
 **Dog ears** are pieces of replies saved with the axe, plus the headings that group them into
 an outline. `dogears` lists them in order; `dogear {thread, text}` saves a piece,
@@ -224,26 +224,39 @@ unchanged.
 
 Built for all three agents.
 
-You choose which project folders the phone may use on each computer, from the computer's own
-terminal, never from the phone: `npm run bridge -- --allow ~/code/tiny-axe`, `--trust`,
-`--remove` and `--folders`. `--trust` lets agents in that folder act without asking: the
-bridge answers their approval requests itself and logs each one in `audit` with `auto` set,
-and `--allow` on the same folder makes them ask again. These edit the saved list and exit, so they work while a bridge is running. A
-whole disk or home folder is refused, and links are resolved to the real folder.
+When starting a session the phone asks where the agent should work: a folder used before, any
+other folder in the home folder, or **just chat**. `browse {path}` lists the folders inside one
+(`TinyAxe.Folders`), and `open-folder {path, ask}` adds one to the saved list. The home folder
+itself, hidden folders and `~/Library` are refused, and links are resolved first, so none leads
+outside. The computer can manage the same list with `--allow`, `--trust`, `--remove` and
+`--folders`, and may allow folders outside the home folder. `--remove` is only on the computer.
 
-When starting a session the phone asks where the agent should work: **just chat** or one of
-the folders. Edits and commands wait for **allow** or **deny** on the phone, and each answer is
-written to the `audit` table. **Allow** asks for Face ID first (or the passcode, if Face ID
-fails or isn't set up); **deny** never does, and a phone with no passcode has nothing to
-check. This lives in the app (app version 1.2.0 and later), so the bridge can't tell whether
-it happened.
+Each folder is set to one of two ways of working:
+
+| | Full access (`ask: false`, the phone's usual choice) | Ask first |
+| --- | --- | --- |
+| Claude | every built-in tool, with your own and the project's settings, skills and hooks; the bridge says yes to each approval request | restricted mode, a fixed list of tools, each edit and command approved on the phone |
+| Codex | no sandbox, `approvalPolicy: never` | read-only sandbox, asks before anything that writes |
+| Gemini | the bridge says yes to each permission request | each request approved on the phone |
+| Time limit | 2 hours a message | 20 minutes, not counting time waiting for you |
+
+Your own MCP servers and connectors stay off for Claude and Codex either way: some reach mail
+or money, and with full access nothing would ask first. What agents do with full access goes in
+`audit` with `auto` set: approval requests for Claude and Gemini, commands and file changes for
+Codex. Checked with all three real CLIs: each wrote a small package, installed a dependency from
+the network, ran its tests and committed it, without a question.
+
+The phone asks for Face ID (or the passcode) before turning on full access for a folder, and
+before each **allow**; **deny** never does, and a phone with no passcode has nothing to check.
+This lives in the app, so the bridge can't tell whether it happened.
 
 ### Security pass (December 25, 2026)
 
 Kept simple, as asked. What protects a computer:
 
-- **The key.** Anyone holding the pairing code can use the computer's agents, within the
-  folders it allows. `--new-code` makes a new key; a bridge started with it refuses the old
+- **The key.** Anyone holding the pairing code can run anything on the computer as you: they can
+  open any folder in the home folder with full access. This was a choice, for building software
+  from the phone. Treat the code like your login password. `--new-code` makes a new key; a bridge started with it refuses the old
   one, so every phone is signed out at once. A running bridge keeps its key until it
   restarts, and `--new-code` refuses to start while one is running (the port check), so
   restart it to rotate.

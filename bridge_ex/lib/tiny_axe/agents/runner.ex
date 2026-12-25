@@ -16,7 +16,8 @@ defmodule TinyAxe.Agents.Runner do
   and `:done` ends the run, since such a server doesn't exit on its own.
 
   `{:step, tool, input}` reports something the agent is doing (reading a file, running a
-  command), which the phone lists while it works.
+  command), which the phone lists while it works. `{:did, tool, input}` puts something it did
+  without asking, with full access, in the audit log.
 
   Approvals: `{:ask, tool, input, respond}` shows the tool call on the phone and later runs
   `respond.(allow, memory)` for the actions that answer the CLI. Claude's approval tool asks
@@ -39,7 +40,7 @@ defmodule TinyAxe.Agents.Runner do
   @system_dirs ~w(/opt/homebrew/bin /usr/local/bin)
 
   @doc "How long an agent may work in a project folder, not counting time waiting on the phone."
-  def folder_timeout, do: 20 * 60_000
+  def folder_timeout(full \\ false), do: if(full, do: 2 * 60 * 60_000, else: 20 * 60_000)
 
   @doc "The path of an agent CLI, or nil. Tests point an agent at a script with the `:executables` setting."
   def find(name) do
@@ -195,6 +196,12 @@ defmodule TinyAxe.Agents.Runner do
     send(r.session, {:agent_step, self(), tool, input})
     r
   end
+
+  defp act({:did, tool, input}, r) do
+    send(r.session, {:agent_did, self(), tool, input})
+    r
+  end
+
   defp act({:append, piece}, r) when is_binary(piece) and piece != "",
     do: %{r | text: [r.text | piece], size: r.size + byte_size(piece)}
 

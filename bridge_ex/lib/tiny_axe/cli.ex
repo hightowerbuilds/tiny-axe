@@ -4,7 +4,7 @@ defmodule TinyAxe.CLI do
   `npm run bridge` did. Flags: `--show-code` prints the code again, `--new-code` makes a new
   key and signs out every phone.
 
-  Project folders, which only this computer can choose: `--allow <folder>` lets phones start
+  Project folders, which the phone can choose too (inside your home folder): `--allow <folder>` lets phones start
   sessions there, with every edit and command waiting for the phone; `--trust <folder>` does
   the same but lets agents act there without asking; `--remove <folder>` stops both, and
   `--folders` lists them. These update
@@ -110,7 +110,7 @@ defmodule TinyAxe.CLI do
   end
 
   defp allow(store, dir, ask) do
-    path = real(Path.expand(dir))
+    path = TinyAxe.Folders.real(Path.expand(dir))
 
     cond do
       path == nil ->
@@ -131,7 +131,7 @@ defmodule TinyAxe.CLI do
   end
 
   defp remove(store, dir) do
-    path = real(Path.expand(dir)) || Path.expand(dir)
+    path = TinyAxe.Folders.real(Path.expand(dir)) || Path.expand(dir)
 
     if TinyAxe.Store.remove_folder(store, path),
       do: IO.puts("Phones can no longer start sessions in #{tilde(path)}."),
@@ -141,19 +141,11 @@ defmodule TinyAxe.CLI do
   defp show_folders(store) do
     case TinyAxe.Store.folders(store) do
       [] ->
-        IO.puts("No project folders yet, so agents only chat. To let them work in one: npm run bridge -- --allow ~/code/project")
+        IO.puts("No project folders yet. Choose one on the phone when you start a session, or here: npm run bridge -- --allow ~/code/project")
 
       list ->
         IO.puts("Project folders phones can work in:")
         Enum.each(list, &IO.puts("  #{tilde(&1.path)}#{if &1.ask, do: "", else: "  (runs without asking)"}"))
-    end
-  end
-
-  # The folder's real location with links resolved, the way agents report their paths.
-  defp real(path) do
-    case File.dir?(path) && System.cmd("pwd", ["-P"], cd: path) do
-      {out, 0} -> String.trim(out)
-      _ -> nil
     end
   end
 

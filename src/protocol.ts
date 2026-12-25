@@ -22,9 +22,11 @@ export type SessionInfo = {
   // started: the first message. ended: when it moved to History (only there). Older bridges leave both out.
   started?: number; ended?: number;
 };
-// A project folder chosen on the computer. path is written from the home folder (~/code/app).
-// ask: false means the computer lets agents act there without asking (older bridges leave it out).
+// A project folder agents may work in. path is written from the home folder (~/code/app).
+// ask: false is full access: agents act there without asking (older bridges leave it out).
 export type Folder = { id: string; name: string; path: string; ask?: boolean };
+// A folder seen while looking for one. project: it holds a git repository or a package file.
+export type FoundFolder = { name: string; path: string; project: boolean };
 // A tool call the agent wants to make: summary is one line (a command, "edit README.md"), detail the rest.
 export type Approval = { call: string; tool: string; summary: string; detail: string };
 // A piece of a chat saved with the axe (clip), or a heading that groups them into an outline.
@@ -40,6 +42,9 @@ export type Request =
   // folder: a Folder id, only when starting a session. Later messages stay in the session's folder.
   | { kind: 'chat'; text: string; thread?: string; provider?: ProviderId; background?: boolean; folder?: string }
   | { kind: 'folders' }
+  // browse lists the folders inside path (the home folder without one); open-folder lets agents work in one.
+  | { kind: 'browse'; path?: string }
+  | { kind: 'open-folder'; path: string; ask: boolean }
   | { kind: 'approve'; thread: string; call: string; allow: boolean }
   | { kind: 'sessions' }
   | { kind: 'session'; thread: string }
@@ -66,6 +71,8 @@ export type Reply =
       error?: string; folder?: string; approval?: Approval; steps?: string[];
       title?: string; started?: number; updated?: number; ended?: number }
   | { kind: 'folders'; folders: Folder[] }
+  | { kind: 'browse'; path: string; up?: string; folders: FoundFolder[] }
+  | { kind: 'folder'; folder: Folder }
   | { kind: 'approved'; thread: string; call: string }
   | { kind: 'stopped'; thread: string }
   | { kind: 'history'; sessions: SessionInfo[] }

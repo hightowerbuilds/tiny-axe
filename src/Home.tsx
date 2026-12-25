@@ -4,11 +4,13 @@ import {
 } from 'react-native';
 import { colors as c, fonts as f, STATE_ORDER, stateLook } from './theme';
 import { PROVIDERS, type Folder, type Pair, type ProviderId, type ProviderStatus, type SessionInfo } from './protocol';
-import { ago, providerColor, providerName } from './sessions';
+import { ago, providerColor, providerName, type Ask } from './sessions';
+import FolderSheet from './FolderSheet';
 import Pairing from './Pairing';
 import { Button, Rule, StateGlyph } from './Term';
 
 type Props = {
+  ask: Ask;
   pair: Pair | null;
   host: string;
   haptics: boolean;
@@ -110,11 +112,11 @@ function Row({ session, holding, onPress, onHold, onArchive, onCancel }: {
   );
 }
 
-function AgentSheet({ providers, providersError, folders, onLoadProviders, onSettings, close, pick }:
+function AgentSheet({ ask, host, providers, providersError, folders, onLoadProviders, onSettings, close, pick }:
   Props & { close: () => void; pick: (id: ProviderId, folder?: Folder) => void }) {
-  // With project folders on the computer, picking an agent leads on to picking where it works.
+  // Picking an agent leads on to picking where it works.
   const [agent, setAgent] = useState<ProviderId | null>(null);
-  if (agent) return <FolderSheet agent={agent} folders={folders ?? []} close={close}
+  if (agent) return <FolderSheet ask={ask} host={host} agent={agent} folders={folders ?? []} close={close}
     back={() => setAgent(null)} pick={folder => pick(agent, folder)} />;
   return (
     <Modal animationType="slide" transparent onRequestClose={close}>
@@ -138,7 +140,7 @@ function AgentSheet({ providers, providersError, folders, onLoadProviders, onSet
               : !info.signedIn ? 'sign in on your computer' : !info.chat ? 'chat coming soon' : info.detail;
             return <Pressable key={id} accessibilityRole="button" accessibilityLabel={name}
               accessibilityState={{ disabled: !ready }} disabled={!ready}
-              onPress={() => folders?.length ? setAgent(id) : pick(id)}
+              onPress={() => folders ? setAgent(id) : pick(id)}
               style={({ pressed }) => [s.agent, pressed && { backgroundColor: c.raised }, !ready && { opacity: 0.45 }]}>
               <Text style={[s.dot, { color: providerColor[id] }]}>●</Text>
               <View style={s.flex}>
@@ -148,52 +150,9 @@ function AgentSheet({ providers, providersError, folders, onLoadProviders, onSet
               {ready && <Text style={s.meta}>↵</Text>}
             </Pressable>;
           })}
-          {providers && folders && !folders.length && <Text style={s.meta}>
-            To let agents work in a project, run <Text style={{ color: c.soft }}>npm run bridge -- --allow ~/code/project</Text> on your computer.
-          </Text>}
           <Pressable accessibilityRole="button" onPress={() => { close(); onSettings(); }} hitSlop={8}>
             <Text style={s.link}>connect agents in settings ›</Text>
           </Pressable>
-        </View>
-      </View>
-    </Modal>
-  );
-}
-
-function FolderSheet({ agent, folders, close, back, pick }:
-  { agent: ProviderId; folders: Folder[]; close: () => void; back: () => void; pick: (folder?: Folder) => void }) {
-  const name = providerName(agent).toLowerCase();
-  const note = `${providerName(agent)} can read the folder on its own, and edit files and run commands there, each after your OK.`;
-  return (
-    <Modal animationType="slide" transparent onRequestClose={close}>
-      <View style={s.backdrop}>
-        <Pressable accessibilityLabel="Dismiss" onPress={close} style={StyleSheet.absoluteFill} />
-        <View style={s.sheet}>
-          <View style={s.head}>
-            <Text accessibilityRole="header" style={s.title}>where should {name} work?</Text>
-            <Button label="‹ back" accessibilityLabel="Back to agents" onPress={back} />
-          </View>
-          <Text style={s.body}>{note}</Text>
-          <Pressable accessibilityRole="button" accessibilityLabel="Just chat, no folder" onPress={() => pick()}
-            style={({ pressed }) => [s.agent, pressed && { backgroundColor: c.raised }]}>
-            <Text style={[s.dot, { color: c.faint }]}>○</Text>
-            <View style={s.flex}>
-              <Text style={s.rowTitle}>just chat</Text>
-              <Text style={s.meta}>no folder, no tools</Text>
-            </View>
-            <Text style={s.meta}>↵</Text>
-          </Pressable>
-          {folders.map(folder => <Pressable key={folder.id} accessibilityRole="button"
-            accessibilityLabel={'Work in ' + folder.name + (folder.ask === false ? ', runs without asking' : '')}
-            onPress={() => pick(folder)} style={({ pressed }) => [s.agent, pressed && { backgroundColor: c.raised }]}>
-            <Text style={[s.dot, { color: c.orange }]}>▸</Text>
-            <View style={s.flex}>
-              <Text style={s.rowTitle}>{folder.name}</Text>
-              <Text numberOfLines={1} style={s.meta}>{folder.path}
-                {folder.ask === false ? <Text style={{ color: c.amber }}> · runs without asking</Text> : null}</Text>
-            </View>
-            <Text style={s.meta}>↵</Text>
-          </Pressable>)}
         </View>
       </View>
     </Modal>

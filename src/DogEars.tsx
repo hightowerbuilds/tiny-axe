@@ -3,7 +3,7 @@ import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, T
 import Axe from './Axe';
 import Markdown from './Markdown';
 import type { DogEar, Request } from './protocol';
-import { providerColor, providerName, type Ask } from './sessions';
+import { providerColor, type Ask } from './sessions';
 import { Button, CopyButton, Rule } from './Term';
 import { colors as c, fonts as f, type Feedback } from './theme';
 import { stamp } from './time';
@@ -15,11 +15,14 @@ type Props = {
   feedback: (kind: Feedback) => void;
   // Opens the chat a dog ear came from, at that piece.
   onOpen: (dogear: DogEar) => void;
+  // Only the pieces from one chat, when opened from its axe.
+  only?: { thread: string; title: string };
+  onAll: () => void;
 };
 
 // Pieces of chats saved with the axe. New ones land on top; move them under headings to
 // build an outline, and copy the whole thing as Markdown.
-export default function DogEars({ ask, host, feedback, onOpen }: Props) {
+export default function DogEars({ ask, host, feedback, onOpen, only, onAll }: Props) {
   const [items, setItems] = useState<DogEar[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -42,6 +45,9 @@ export default function DogEars({ ask, host, feedback, onOpen }: Props) {
     }
   }
   useEffect(() => { void change({ kind: 'dogears' }); }, []);
+
+  // One chat's pieces show without headings or arrows, since the order belongs to the whole list.
+  const shown = only ? items?.filter(x => x.thread === only.thread) : items;
 
   function move(index: number, by: number) {
     const ids = items!.map(x => x.id);
@@ -67,18 +73,22 @@ export default function DogEars({ ask, host, feedback, onOpen }: Props) {
       refreshControl={<RefreshControl refreshing={busy && !!items?.length} onRefresh={() => void change({ kind: 'dogears' })} tintColor={c.orange} />}>
       <View style={s.head}>
         <Text accessibilityRole="header" style={s.title}>dog ears</Text>
-        {!!items?.length && <CopyButton text={outline(items)} label="copy all" name="Copy all dog ears" onCopy={() => feedback('press')} />}
+        {!!shown?.length && <CopyButton text={outline(shown)} label="copy all" name="Copy all dog ears" onCopy={() => feedback('press')} />}
       </View>
+      {only && <View style={s.head}>
+        <Text numberOfLines={1} style={[s.body, s.flex]}>from <Text style={{ color: c.text }}>{only.title}</Text></Text>
+        <Button label="show all" accessibilityLabel="Show all dog ears" onPress={onAll} />
+      </View>}
       {!!error && <Text accessibilityLiveRegion="polite" style={[s.body, { color: c.red }]}>▲ {error}</Text>}
-      {items === null ? (!error && <ActivityIndicator color={c.orange} style={{ marginTop: 30 }} />)
+      {!items || !shown ? (!error && <ActivityIndicator color={c.orange} style={{ marginTop: 30 }} />)
       : <>
-        {!items.length && <View style={s.empty}>
-          <Text style={s.emptyTitle}><Text style={{ color: c.orange }}>❯ </Text>nothing saved yet</Text>
+        {!shown.length && <View style={s.empty}>
+          <Text style={s.emptyTitle}><Text style={{ color: c.orange }}>❯ </Text>nothing saved {only ? 'from this chat' : 'yet'}</Text>
           <View style={s.hint}><Axe on size={16} />
             <Text style={[s.body, s.flex]}>Tap the axe beside any part of a reply to save it here, on {host || 'your computer'}.</Text>
           </View>
         </View>}
-        {heading === null
+        {only ? null : heading === null
           ? <Button label="+ heading" accessibilityLabel="Add a heading" onPress={() => setHeading('')} style={{ alignSelf: 'flex-start' }} />
           : <View style={s.head}>
               <TextInput value={heading} onChangeText={setHeading} autoFocus maxLength={120} returnKeyType="done"
@@ -86,11 +96,11 @@ export default function DogEars({ ask, host, feedback, onOpen }: Props) {
                 selectionColor={c.orange} keyboardAppearance="dark" accessibilityLabel="Heading" style={s.field} />
               <Button label="add" tone="accent" accessibilityLabel="Save heading" disabled={busy} onPress={() => void addHeading()} />
             </View>}
-        {items.map((item, i) => {
+        {shown.map((item, i) => {
           const name = item.text.replace(/\s+/g, ' ').slice(0, 40);
           const tools = <View style={s.tools}>
-            <Tool label="↑" name={'Move up: ' + name} disabled={busy || i === 0} onPress={() => move(i, -1)} />
-            <Tool label="↓" name={'Move down: ' + name} disabled={busy || i === items.length - 1} onPress={() => move(i, 1)} />
+            {!only && <><Tool label="↑" name={'Move up: ' + name} disabled={busy || i === 0} onPress={() => move(i, -1)} />
+            <Tool label="↓" name={'Move down: ' + name} disabled={busy || i === items.length - 1} onPress={() => move(i, 1)} /></>}
             <Tool label={removing === item.id ? 'remove?' : '✕'} danger={removing === item.id} disabled={busy}
               name={(removing === item.id ? 'Confirm removing: ' : 'Remove: ') + name} onPress={() => remove(item.id)} />
           </View>;
@@ -99,15 +109,14 @@ export default function DogEars({ ask, host, feedback, onOpen }: Props) {
             <View style={s.head}><Text accessibilityRole="header" style={s.headingText}>{item.text}</Text>{tools}</View>
           </View>;
           return <View key={item.id} style={s.card}>
-            <Markdown text={item.text} feedback={feedback} flush />
             <Pressable accessibilityRole="button" disabled={!item.thread} onPress={() => onOpen(item)} hitSlop={6}
-              accessibilityLabel={item.thread ? 'Open in chat: ' + name : 'The chat this came from is gone'}
-              style={({ pressed }) => pressed && { opacity: 0.6 }}>
-              <Text numberOfLines={1} style={s.meta}>
-                {item.provider && <Text style={{ color: providerColor[item.provider] }}>{providerName(item.provider).toLowerCase()} · </Text>}
-                {item.title} · {stamp(item.created)}{item.thread ? ' ›' : ''}
-              </Text>
+              accessibilityLabel={item.thread ? `Open in chat: ${name}, from ${item.title}` : `From ${item.title}, a chat that is gone`}
+              style={({ pressed }) => [s.from, pressed && { opacity: 0.6 }]}>
+              {item.provider && <Text style={[s.dot, { color: providerColor[item.provider] }]}>●</Text>}
+              <Text numberOfLines={1} style={s.chat}>{item.title}</Text>
+              <Text style={s.meta}>{stamp(item.created)}{item.thread ? ' ›' : ''}</Text>
             </Pressable>
+            <Markdown text={item.text} feedback={feedback} flush />
             <View style={s.foot}>
               <CopyButton text={item.text} name={'Copy: ' + name} onCopy={() => feedback('press')} />
               {tools}
@@ -144,6 +153,9 @@ const s = StyleSheet.create({
     paddingHorizontal: 12, minHeight: 44, outlineWidth: 0 },
   heading: { marginTop: 8, gap: 4 },
   headingText: { flex: 1, fontFamily: f.strong, fontSize: 16, lineHeight: 23, color: c.orange },
+  from: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingBottom: 10, borderBottomWidth: 1, borderBottomColor: c.line },
+  dot: { fontFamily: f.strong, fontSize: 12 },
+  chat: { flex: 1, fontFamily: f.strong, fontSize: 13, color: c.text },
   card: { backgroundColor: c.panel, borderWidth: 1, borderColor: c.line, borderRadius: 8, padding: 14, gap: 10 },
   meta: { fontFamily: f.regular, fontSize: 12, color: c.muted },
   foot: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },

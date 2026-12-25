@@ -12,6 +12,10 @@ defmodule TinyAxe.Agents.Codex do
   switched off for the thread, so nothing runs without asking; the bridge reads only their
   names from Codex's config. Replies stream word by word there.
 
+  With full access to the folder there is no sandbox and nothing to ask: Codex builds, installs
+  and uses the network as it needs to, and each command and file change goes in the audit log.
+  Your own MCP servers and apps stay off there too.
+
   Either way the final answer is the messages marked `final_answer`.
   """
   @behaviour TinyAxe.Agent
@@ -24,11 +28,11 @@ defmodule TinyAxe.Agents.Codex do
   @impl true
   def run(prompt, cli, session, opts \\ %{})
 
-  def run(prompt, cli, session, %{folder: folder}) when is_binary(folder) do
-    turn = %{prompt: Phone.first(prompt, cli), cli: cli, folder: folder}
+  def run(prompt, cli, session, %{folder: folder} = opts) when is_binary(folder) do
+    turn = %{prompt: Phone.first(prompt, cli), cli: cli, folder: folder, full: opts[:full] == true}
 
     Runner.run(%{exe: Runner.find("codex"), args: ["app-server"], rpc: true, cd: folder,
-      timeout: Runner.folder_timeout(), handle: &server(&1, &2, turn), finish: &finish/2,
+      timeout: Runner.folder_timeout(turn.full), handle: &server(&1, &2, turn), finish: &finish/2,
       input: JSON.encode!(%{id: 1, method: "initialize", params: %{clientInfo: %{name: "tiny-axe", version: "1"}}}) <> "\n"},
       session)
   end
@@ -41,7 +45,9 @@ defmodule TinyAxe.Agents.Codex do
   def thread(turn, config) do
     servers = if is_map(config) and is_map(config["mcp_servers"]), do: Map.keys(config["mcp_servers"]), else: []
 
-    %{cwd: turn.folder, sandbox: "read-only", approvalPolicy: "on-request",
+    {sandbox, policy} = if turn[:full], do: {"danger-full-access", "never"}, else: {"read-only", "on-request"}
+
+    %{cwd: turn.folder, sandbox: sandbox, approvalPolicy: policy,
       config: %{"features" => %{"apps" => false}, "mcp_servers" => Map.new(servers, &{&1, %{"enabled" => false}})}}
     |> then(&if(turn.cli, do: Map.put(&1, :threadId, turn.cli), else: &1))
   end
@@ -76,12 +82,14 @@ defmodule TinyAxe.Agents.Codex do
 
   def server(%{"id" => _, "error" => _}, _memory, _turn), do: [{:set, :failed, true}, :done]
 
-  def server(%{"method" => "item/started", "params" => %{"item" => item}}, _memory, _turn) do
+  def server(%{"method" => "item/started", "params" => %{"item" => item}}, _memory, turn) do
     case item do
       %{"type" => "agentMessage"} -> :break
       %{"type" => "fileChange", "id" => id, "changes" => changes} ->
-        [{:set, {:changes, id}, changes}, {:step, "Patch", %{"changes" => changes}}]
-      %{"type" => "commandExecution"} -> Enum.map(actions(item), &{:step, elem(&1, 0), elem(&1, 1)})
+        [{:set, {:changes, id}, changes}, {:step, "Patch", %{"changes" => changes}}] ++
+          if(turn[:full], do: [{:did, "Patch", %{"changes" => changes}}], else: [])
+      %{"type" => "commandExecution"} -> Enum.map(actions(item), &{:step, elem(&1, 0), elem(&1, 1)}) ++
+        if(turn[:full], do: [{:did, "Bash", %{"command" => item["command"]}}], else: [])
       _ -> []
     end
   end

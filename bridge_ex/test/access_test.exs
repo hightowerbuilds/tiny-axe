@@ -149,6 +149,62 @@ defmodule TinyAxe.AccessTest do
     assert Claude.args("id", "/tmp/mcp.json") |> Enum.take(-2) == ["--resume", "id"]
   end
 
+  test "Claude with full access gets every built-in tool and your settings, but not your MCP servers" do
+    args = Claude.args("id", "/tmp/mcp.json", true)
+    refute "--restricted" in args or "--safe-mode" in args or "--disable-slash-commands" in args
+    pairs = Enum.chunk_every(args, 2, 1)
+    assert ["--tools", "default"] in pairs
+    assert ["--permission-prompt-tool", "mcp__tinyaxe__approve"] in pairs
+    assert "--strict-mcp-config" in args
+  end
+
+  test "the phone can walk the home folder and open a project, but not reach outside it" do
+    home = System.user_home!()
+    name = "tiny-axe-test-#{System.unique_integer([:positive])}"
+    root = Path.join(home, name)
+    File.mkdir_p!(Path.join(root, "app/.git"))
+    File.mkdir_p!(Path.join(root, "notes"))
+    File.mkdir_p!(Path.join(root, ".secret"))
+    File.write!(Path.join(root, "file.txt"), "")
+    File.ln_s!("/", Path.join(root, "disk"))
+    on_exit(fn -> File.rm_rf(root) end)
+    test = self()
+    api = bridge(fn _, _, _, opts -> send(test, {:opts, opts}); {:ok, "ok", "cli"} end)
+
+    top = request(api, %{kind: "browse"})
+    assert top["path"] == "~" and not Map.has_key?(top, "up")
+    assert %{"name" => name, "path" => "~/" <> name, "project" => false} in top["folders"]
+    refute Enum.any?(top["folders"], &(String.starts_with?(&1["name"], ".") or &1["name"] == "Library"))
+
+    assert request(api, %{kind: "browse", path: "~/" <> name}) == %{"kind" => "browse", "path" => "~/" <> name, "up" => "~",
+             "folders" => [%{"name" => "app", "path" => "~/#{name}/app", "project" => true},
+                           %{"name" => "notes", "path" => "~/#{name}/notes", "project" => false}]}
+
+    for path <- ["/", "/etc", "~/..", "~/#{name}/disk", "~/#{name}/disk/etc", "~/#{name}/.secret", "~/#{name}/gone", "a" <> <<0>>] do
+      assert request(api, %{kind: "browse", path: path})["kind"] == "error", path
+      assert request(api, %{kind: "open-folder", path: path, ask: false})["kind"] == "error", path
+    end
+    assert request(api, %{kind: "open-folder", path: "~", ask: true})["message"] =~ "whole home folder"
+    assert Store.folders(api.ctx.store) == []
+
+    assert %{"kind" => "folder", "folder" => %{"id" => id, "name" => "app", "ask" => false}} =
+             request(api, %{kind: "open-folder", path: "~/#{name}/app", ask: false})
+    thread = request(api, %{kind: "chat", text: "build", folder: id})["thread"]
+    app = TinyAxe.Folders.real(Path.join(root, "app"))
+    assert_received {:opts, %{folder: ^app, full: true}}
+
+    # Switching it back to asking applies to the session's next message.
+    assert %{"folder" => %{"id" => ^id, "ask" => true}} = request(api, %{kind: "open-folder", path: "~/#{name}/app", ask: true})
+    request(api, %{kind: "chat", text: "more", thread: thread})
+    assert_received {:opts, %{folder: ^app, full: false}}
+  end
+
+  test "a folder allowed on the computer can be switched from the phone wherever it is", %{project: project} do
+    api = bridge(asking_agent(self()))
+    Store.add_folder(api.ctx.store, project)
+    assert %{"folder" => %{"ask" => false}} = request(api, %{kind: "open-folder", path: project, ask: false})
+  end
+
   test "the approval tool asks the agent's Runner over its socket and answers Claude" do
     test = self()
 

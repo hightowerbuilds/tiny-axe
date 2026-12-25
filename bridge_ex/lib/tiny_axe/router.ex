@@ -59,7 +59,7 @@ defmodule TinyAxe.Router do
 
   defp dispatch(ctx, %{"kind" => "ping"}),
     do: %{kind: "ready", host: ctx.host,
-      features: ["sessions", "providers", "background", "folders", "approvals", "history", "rename", "dogears"]}
+      features: ["sessions", "providers", "background", "folders", "approvals", "history", "rename", "dogears", "browse"]}
 
   defp dispatch(ctx, %{"kind" => "sessions"}),
     do: %{kind: "sessions", host: ctx.host, sessions: summaries(ctx, Sessions.list(ctx))}
@@ -130,14 +130,26 @@ defmodule TinyAxe.Router do
 
   # The phone sees each folder's name and where it is, written from your home folder.
   defp dispatch(ctx, %{"kind" => "folders"}) do
-    home = System.user_home!()
+    %{kind: "folders", folders: Enum.map(TinyAxe.Store.folders(ctx.store), &shown_folder/1)}
+  end
 
-    folders =
-      for f <- TinyAxe.Store.folders(ctx.store) do
-        %{id: f.id, name: f.name, path: String.replace_prefix(f.path, home, "~"), ask: f.ask}
-      end
+  # Looking for a project folder on this computer, and opening one for agents. `ask: false` is
+  # full access: agents there act without asking. The phone checks Face ID before it sends that.
+  defp dispatch(_ctx, %{"kind" => "browse"} = body) do
+    case TinyAxe.Folders.browse(body["path"]) do
+      {:ok, found} -> found |> Map.reject(fn {_, v} -> v == nil end) |> Map.put(:kind, "browse")
+      {:error, message} -> error(message)
+    end
+  end
 
-    %{kind: "folders", folders: folders}
+  defp dispatch(ctx, %{"kind" => "open-folder", "path" => path, "ask" => ask}) when is_binary(path) and is_boolean(ask) do
+    # One that was allowed on the computer may be anywhere, so it is matched before the rules for new ones.
+    known = Enum.find(TinyAxe.Store.folders(ctx.store), &(TinyAxe.Folders.tilde(&1.path) == path))
+
+    case if(known, do: {:ok, known.path}, else: TinyAxe.Folders.openable(path)) do
+      {:ok, dir} -> %{kind: "folder", folder: shown_folder(TinyAxe.Store.add_folder(ctx.store, dir, ask))}
+      {:error, message} -> error(message)
+    end
   end
 
   defp dispatch(ctx, %{"kind" => "approve", "thread" => thread, "call" => call, "allow" => allow})
@@ -229,6 +241,8 @@ defmodule TinyAxe.Router do
     list = for d <- TinyAxe.Store.dogears(ctx.store), do: Map.reject(d, fn {_, v} -> v in [nil, false] end)
     %{kind: "dogears", dogears: list}
   end
+
+  defp shown_folder(f), do: %{id: f.id, name: f.name, path: TinyAxe.Folders.tilde(f.path), ask: f.ask}
 
   defp folder_names(ctx), do: Map.new(TinyAxe.Store.folders(ctx.store), &{&1.id, &1.name})
 

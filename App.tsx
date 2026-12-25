@@ -46,6 +46,8 @@ function Shell() {
   const [ready, setReady] = useState(false);
   const [haptics, setHaptics] = useState(true);
   const [tab, setTab] = useState<Tab>('sessions');
+  // The chat whose dog ears are showing, when opened from its axe.
+  const [earsOf, setEarsOf] = useState<{ thread: string; title: string } | undefined>();
   const [open, setOpen] = useState<OpenSession | null>(null);
   const [sessions, setSessions] = useState<SessionInfo[]>([]);
   const [host, setHost] = useState('');
@@ -54,7 +56,7 @@ function Shell() {
   const [error, setError] = useState('');
   const [providers, setProviders] = useState<ProviderStatus[] | null>(null);
   const [providersError, setProvidersError] = useState('');
-  // Project folders on the active computer. An older bridge has none.
+  // Project folders on the active computer. null when its bridge is too old to have them.
   const [folders, setFolders] = useState<Folder[] | null>(null);
   const current = useRef(pair);
   current.current = pair;
@@ -116,10 +118,10 @@ function Shell() {
     setProvidersError('');
     if (fresh) setProviders(null);
     try {
-      const reply = await ask({ kind: 'providers' });
+      // Both before the agents show, so picking one always knows whether to ask for a folder.
+      const [reply, list] = await Promise.all([ask({ kind: 'providers' }), ask({ kind: 'folders' }).catch(() => null)]);
+      setFolders(list?.kind === 'folders' ? list.folders : null);
       if (reply?.kind === 'providers') setProviders(reply.providers);
-      const list = await ask({ kind: 'folders' }).catch(() => null);
-      setFolders(list?.kind === 'folders' ? list.folders : []);
     } catch (err) {
       setProvidersError(message(err, 'Couldn’t check the agents on your computer.'));
     }
@@ -169,11 +171,13 @@ function Shell() {
     setOnline(null);
     setError('');
     setOpen(null);
+    setEarsOf(undefined);
     setTab('sessions');
   }
 
   function select(next: Tab) {
     if (haptics) vibrate('tick');
+    setEarsOf(undefined);
     setTab(next);
   }
 
@@ -192,11 +196,12 @@ function Shell() {
         <Text style={[s.online, { color: status.color }]}>● {status.text}</Text>
       </Pressable>
       {open && pair ? <Session key={open.key} ask={ask} session={open} haptics={haptics} onBack={() => setOpen(null)}
+          onDogEars={(thread, title) => { setEarsOf({ thread, title }); setOpen(null); setTab('dogears'); }}
           onClosed={() => { setOpen(null); void refreshSessions(true); }} />
       : <>
         <View style={s.flex}>
           {tab === 'sessions'
-            ? <Home pair={pair} host={host} haptics={haptics} sessions={sessions} loading={loading} error={error}
+            ? <Home ask={ask} pair={pair} host={host} haptics={haptics} sessions={sessions} loading={loading} error={error}
                 providers={providers} providersError={providersError} folders={folders} onAdd={addOne}
                 onRefresh={() => void refreshSessions()} onLoadProviders={() => void loadProviders(true)}
                 onOpen={info => { if (haptics) vibrate('tick'); setOpen({ key: info.id, id: info.id, provider: info.provider, title: info.title, folder: info.folder }); }}
@@ -206,7 +211,7 @@ function Shell() {
             ? <History ask={ask} host={host}
                 onOpen={info => { if (haptics) vibrate('tick'); setOpen({ key: info.id, id: info.id, provider: info.provider, title: info.title, folder: info.folder, archived: true, from: 'history' }); }} />
             : tab === 'dogears' && pair
-            ? <DogEars ask={ask} host={host} feedback={kind => { if (haptics) vibrate(kind); }}
+            ? <DogEars key={earsOf?.thread ?? 'all'} only={earsOf} onAll={() => { if (haptics) vibrate('tick'); setEarsOf(undefined); }} ask={ask} host={host} feedback={kind => { if (haptics) vibrate(kind); }}
                 onOpen={d => { if (haptics) vibrate('tick'); setOpen({ key: d.id, id: d.thread, provider: d.provider ?? 'claude', title: d.title, archived: d.archived, from: 'dog ears', find: d.text }); }} />
             : <Settings pair={pair} host={host} computers={computers} onAdd={addOne} onUse={pickOne} onRemove={removeOne} haptics={haptics} setHaptics={setHaptics}
                 providers={providers} providersError={providersError} onLoadProviders={fresh => void loadProviders(fresh)} />}

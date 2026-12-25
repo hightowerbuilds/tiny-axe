@@ -111,6 +111,20 @@ defmodule TinyAxe.AgentsTest do
       assert Enum.find(log, &(&1["id"] == 0))["result"] == %{"decision" => "accept"}
     end
 
+    test "Codex with full access runs without a sandbox or questions, and logs what it does", %{folder: folder} do
+      # The stand-in asks anyway, so answer it.
+      test = self()
+      task = Task.async(fn -> Codex.run("change it", nil, test, %{folder: folder, full: true}) end)
+      assert_receive {:agent_approval, _, %{id: id, reply: reply}}, 5000
+      send(reply, {:approval_answer, id, true, nil})
+      assert {:ok, "Changed it.", _} = Task.await(task, 10_000)
+      start = Enum.find(sent(folder), &(&1["method"] == "thread/start"))["params"]
+      assert start["sandbox"] == "danger-full-access" and start["approvalPolicy"] == "never"
+      assert start["config"]["mcp_servers"] == %{"cephalopod" => %{"enabled" => false}}
+      assert_received {:agent_did, _, "Bash", %{"command" => _}}
+      assert_received {:agent_did, _, "Patch", _}
+    end
+
     test "Codex resumes its thread and carries on after a denial", %{folder: folder} do
       {result, _} = run_answering(Codex, "old-thread", folder, false)
       assert result == {:ok, "Left it.", "old-thread"}
