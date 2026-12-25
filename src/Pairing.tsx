@@ -76,7 +76,7 @@ export default function Pairing({ onAdd, haptics, first }: Props) {
             setScanning(false); setError('Camera unavailable. Paste the code instead.');
           }} />
       </View>}
-      {loading ? <ActivityIndicator color={c.orange} style={{ minHeight: 44 }} /> : <View style={s.actions}>
+      {loading ? <ActivityIndicator color={c.accent} style={{ minHeight: 44 }} /> : <View style={s.actions}>
         {camera && <Button tone={first ? 'accent' : 'plain'} label={scanning ? 'stop scanning' : 'scan code'}
           onPress={() => scanning ? setScanning(false) : void scan()} style={s.flex} />}
         <Button tone={first && !camera ? 'accent' : 'plain'} label="paste code" accessibilityLabel="Paste pairing code"

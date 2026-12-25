@@ -10,7 +10,7 @@ defmodule TinyAxe.TUI.View do
 
   @spin ~w(⠋ ⠙ ⠹ ⠸ ⠼ ⠴ ⠦ ⠧ ⠇ ⠏)
   @names %{"claude" => "claude", "codex" => "codex", "gemini" => "gemini"}
-  @colors %{"claude" => :orange, "codex" => :soft, "gemini" => :blue}
+  @colors %{"claude" => :accent, "codex" => :soft, "gemini" => :blue}
 
   def render(m, w, h) when w < 44 or h < 12,
     do: fill([["Make this window a little bigger."], button({"q", "quit", "q"})], w, h) |> tap(fn _ -> m end)
@@ -27,7 +27,7 @@ defmodule TinyAxe.TUI.View do
   defp label(text, w), do: [{"── ", :faint}, {text, :muted}, {" " <> String.duplicate("─", max(0, w - width(text) - 4)), :faint}]
 
   defp header(m, w) do
-    left = [{" tiny-axe", [:orange, :bold]}, {" ▸ ", :faint}] ++ if(m.bridge, do: [{m.bridge.name, :soft}, {"  #{m.bridge.address}:#{m.bridge.port}", :muted}], else: []) ++
+    left = [{" Tiny Axe", [:accent, :bold]}, {" ▸ ", :faint}] ++ if(m.bridge, do: [{m.bridge.name, :soft}, {"  #{m.bridge.address}:#{m.bridge.port}", :muted}], else: []) ++
       if(m.bridge && m.start, do: ["  " | on([{clean(m.start["path"]), :blue}], press("4"))], else: [])
 
     right =
@@ -97,7 +97,7 @@ defmodule TinyAxe.TUI.View do
   defp button({key, "", does}), do: on([{" " <> key, [:text, :bold]}], press(does))
   defp button({key, label, does}), do: on([{" " <> key, [:text, :bold]}, {" #{label} ", :muted}], press(does))
   # A button in the middle of a screen, where there is room to say it in full.
-  defp big(label, does), do: on([{"[ #{label} ]", [:orange, :bold]}], press(does))
+  defp big(label, does), do: on([{"[ #{label} ]", [:accent, :bold]}], press(does))
 
   # Screens
 
@@ -163,11 +163,11 @@ defmodule TinyAxe.TUI.View do
   end
 
   defp screen(%{tab: :folders, place: %{} = place} = m, w, h) do
-    top = [[{"choose a folder  ", :muted}, {clean(place["path"]), [:orange, :bold]}] ++ if(place["up"], do: ["  " | on([{" ← up ", :soft}], press(:left))], else: []), []]
+    top = [[{"choose a folder  ", :muted}, {clean(place["path"]), [:accent, :bold]}] ++ if(place["up"], do: ["  " | on([{" ← up ", :soft}], press(:left))], else: []), []]
 
     rows =
       for {f, i} <- Enum.with_index(place["folders"]),
-          do: row([{" ▸ ", if(f["project"], do: :orange, else: :faint)}, {clean(f["name"]), :text}, {if(f["project"], do: "  project", else: ""), :muted}], w, i == m.at.place, {:enter, :place, i})
+          do: row([{" ▸ ", if(f["project"], do: :accent, else: :faint)}, {clean(f["name"]), :text}, {if(f["project"], do: "  project", else: ""), :muted}], w, i == m.at.place, {:enter, :place, i})
 
     top ++ if(rows == [], do: [[{" No folders in here.", :muted}]], else: window(rows, m.at.place, h - 2))
   end
@@ -177,7 +177,7 @@ defmodule TinyAxe.TUI.View do
   defp screen(%{tab: :folders} = m, w, h) do
     rows =
       for {f, i} <- Enum.with_index(m.folders) do
-        {how, color} = if f["ask"] == false, do: {"full access", :orange}, else: {"asks first ", :muted}
+        {how, color} = if f["ask"] == false, do: {"full access", :accent}, else: {"asks first ", :muted}
         # The access is a switch; the rest of the row picks it, for the buttons below.
         switch = on([{" ▸ ", color}, {how <> " ", color}], %{click: {:enter, :folders, i}})
         row(switch ++ [" ", {clean(f["name"]), [:text, :bold]}, {"  " <> clean(f["path"]), :muted}], w, i == m.at.folders, {:pick, :folders, i})
@@ -223,7 +223,7 @@ defmodule TinyAxe.TUI.View do
     where = if s["folder"], do: [{" · " <> clean(s["folder"]), :soft}], else: [{" · just chat", :muted}]
     title = s["title"] |> clean() |> String.replace("\n", " ")
     head = [[{clip(title, w), [:text, :bold]}], [{"● " <> (@names[s["provider"]] || s["provider"]), @colors[s["provider"]] || :soft} | where] ++ [{"  " <> state(s), :muted}], []]
-    prompt = if s["prompt"], do: s["prompt"] |> para(w - 2, :text) |> Enum.take(4) |> hang("❯ ", :orange), else: []
+    prompt = if s["prompt"], do: s["prompt"] |> para(w - 2, :text) |> Enum.take(4) |> hang("❯ ", :accent), else: []
     steps = for x <- Enum.take(s["steps"] || [], -6), do: [{"  ▸ ", :faint}, {clean(x), :soft}]
     error = if s["error"], do: para("▲ " <> s["error"], w, :red), else: []
 
@@ -242,7 +242,7 @@ defmodule TinyAxe.TUI.View do
     top = min(m.scroll.reply || max, max)
     page = max(1, room - 2)
 
-    more = fn glyph, text, to -> on([{glyph <> " " <> text, :orange}], %{click: {:scroll, :reply, to}}) end
+    more = fn glyph, text, to -> on([{glyph <> " " <> text, :accent}], %{click: {:scroll, :reply, to}}) end
     head = if top > 0 and room > 2, do: List.replace_at(head, 2, more.("↑", "earlier", max(0, top - page))), else: head
     shown = Enum.slice(answer, top, room)
     shown = if top < max and room > 2, do: List.replace_at(shown, -1, more.("↓", "latest", nil)), else: shown

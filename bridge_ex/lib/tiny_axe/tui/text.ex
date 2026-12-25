@@ -5,8 +5,8 @@ defmodule TinyAxe.TUI.Text do
   `{string, style, %{click: action, wheel: target}}`. Everything is measured in terminal columns.
   """
 
-  # 256-color codes, which every common terminal has. The orange is the phone app's.
-  @styles %{orange: "38;5;202", green: "38;5;114", amber: "38;5;179", red: "38;5;203", blue: "38;5;110",
+  # 256-color codes, which every common terminal has. The accent is close to the phone app's.
+  @styles %{accent: "38;5;114", green: "38;5;114", amber: "38;5;179", red: "38;5;203", blue: "38;5;110",
             text: "38;5;254", soft: "38;5;250", muted: "38;5;245", faint: "38;5;240", bold: "1",
             selected: "48;5;237", hover: "48;5;239", qr: "38;5;16;48;5;231"}
 

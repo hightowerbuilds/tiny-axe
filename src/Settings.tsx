@@ -34,7 +34,7 @@ export default function Settings(props: Props) {
         {props.computers.list.map(computer => {
           const using = computer.code === props.computers.active;
           const address = computer.code.split(':').slice(2, 4).join(':');
-          return <View key={computer.code} style={[s.agent, using && { borderColor: c.orange }]}>
+          return <View key={computer.code} style={[s.agent, using && { borderColor: c.accent }]}>
             <Text style={[s.dot, { color: using ? c.green : c.faint }]}>{using ? '●' : '○'}</Text>
             <View style={s.flex}>
               <Text style={s.name}>{computer.name}</Text>
@@ -53,7 +53,7 @@ export default function Settings(props: Props) {
           {pair ? 'Agents run on ' + (host || 'this computer') + ' with your own subscriptions. Sign in to each one there. Tiny Axe never sees your passwords or tokens.'
             : 'Sign in to a computer to see its agents. Claude, Codex and Gemini run there on your own subscriptions.'}
         </Text>
-        {pair && !providers && !providersError && <ActivityIndicator color={c.orange} />}
+        {pair && !providers && !providersError && <ActivityIndicator color={c.accent} />}
         {!!providersError && <Text style={[s.body, { color: c.red }]}>▲ {providersError}</Text>}
         {pair && providers && PROVIDERS.map(({ id, name }) => {
           const info = providers.find(p => p.id === id);
@@ -73,7 +73,7 @@ export default function Settings(props: Props) {
         <View style={s.row}>
           <Text style={[s.name, s.flex]}>haptics</Text>
           <Switch accessibilityLabel="Haptic feedback" value={haptics}
-            trackColor={{ true: c.orange, false: c.line }} thumbColor={c.text} ios_backgroundColor={c.line}
+            trackColor={{ true: c.accent, false: c.line }} thumbColor={c.text} ios_backgroundColor={c.line}
             onValueChange={next => { setHaptics(next); if (next) vibrate('press'); }} />
         </View>
       </ScrollView>
@@ -130,7 +130,7 @@ const s = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   body: { fontFamily: f.regular, fontSize: 13, color: c.soft, lineHeight: 20 },
   small: { fontFamily: f.regular, fontSize: 12, color: c.muted, lineHeight: 18 },
-  link: { fontFamily: f.medium, fontSize: 12, color: c.orange, paddingHorizontal: 4 },
+  link: { fontFamily: f.medium, fontSize: 12, color: c.accent, paddingHorizontal: 4 },
   agent: { flexDirection: 'row', alignItems: 'center', gap: 12, borderWidth: 1, borderColor: c.line, borderRadius: 8, padding: 12 },
   dot: { fontSize: 14, fontFamily: f.strong },
   name: { fontFamily: f.medium, fontSize: 14, color: c.text },

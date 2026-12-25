@@ -35,12 +35,12 @@ export default function History({ ask, host, onOpen }: Props) {
 
   return (
     <ScrollView contentContainerStyle={s.content}
-      refreshControl={<RefreshControl refreshing={loading && !!sessions?.length} onRefresh={() => void load()} tintColor={c.orange} />}>
+      refreshControl={<RefreshControl refreshing={loading && !!sessions?.length} onRefresh={() => void load()} tintColor={c.accent} />}>
       <Text accessibilityRole="header" style={s.title}>history</Text>
       {!!error && <Text accessibilityLiveRegion="polite" style={[s.body, { color: c.red }]}>▲ {error}</Text>}
-      {sessions === null ? (!error && <ActivityIndicator color={c.orange} style={{ marginTop: 30 }} />)
+      {sessions === null ? (!error && <ActivityIndicator color={c.accent} style={{ marginTop: 30 }} />)
       : !sessions.length ? <View style={s.empty}>
-          <Text style={s.emptyTitle}><Text style={{ color: c.orange }}>❯ </Text>nothing in history</Text>
+          <Text style={s.emptyTitle}><Text style={{ color: c.accent }}>❯ </Text>nothing in history</Text>
           <Text style={s.body}>Press and hold a session, or open it, to move it here. You can reopen it on {host || 'your computer'} any time.</Text>
         </View>
       : <View style={s.group}>
@@ -82,8 +82,8 @@ const s = StyleSheet.create({
   empty: { gap: 8, marginTop: 4, padding: 16, borderWidth: 1, borderColor: c.line, borderStyle: 'dashed', borderRadius: 8 },
   emptyTitle: { fontFamily: f.strong, fontSize: 15, color: c.text },
   group: { gap: 2 },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 10, paddingHorizontal: 8, borderRadius: 6 },
-  glyph: { fontFamily: f.strong, width: 16, textAlign: 'center', color: c.faint },
-  rowTitle: { fontFamily: f.medium, fontSize: 14, color: c.soft },
+  row: { flexDirection: 'row', alignItems: 'flex-start', gap: 10, paddingVertical: 10, paddingHorizontal: 8, borderRadius: 6 },
+  glyph: { fontFamily: f.strong, width: 16, lineHeight: 20, textAlign: 'center', color: c.faint },
+  rowTitle: { fontFamily: f.medium, fontSize: 14, lineHeight: 20, color: c.soft },
   meta: { fontFamily: f.regular, fontSize: 12, color: c.muted, marginTop: 2 },
 });

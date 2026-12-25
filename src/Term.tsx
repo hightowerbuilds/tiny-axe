@@ -39,7 +39,7 @@ export function Button({ label, onPress, tone = 'plain', disabled, accessibility
   label: string; onPress: () => void; tone?: 'accent' | 'plain' | 'danger'; disabled?: boolean;
   accessibilityLabel?: string; style?: StyleProp<ViewStyle>;
 }) {
-  const color = tone === 'accent' ? c.orange : tone === 'danger' ? c.red : c.text;
+  const color = tone === 'accent' ? c.accent : tone === 'danger' ? c.red : c.text;
   return (
     <Pressable accessibilityRole="button" accessibilityLabel={accessibilityLabel ?? label}
       accessibilityState={{ disabled: !!disabled }} disabled={disabled} onPress={onPress} hitSlop={6}
@@ -56,16 +56,16 @@ export function KeyButton({ label, onPress, tone = 'plain', disabled, busy, acce
   label: string; onPress: () => void; tone?: 'accent' | 'plain'; disabled?: boolean; busy?: boolean;
   accessibilityLabel?: string; onTouch?: () => void; small?: boolean;
 }) {
-  const color = disabled && !busy ? c.faint : tone === 'accent' ? c.orange : c.text;
+  const color = disabled && !busy ? c.faint : tone === 'accent' ? c.accent : c.text;
   return (
     <Pressable accessibilityRole="button" accessibilityLabel={accessibilityLabel ?? label}
       accessibilityState={{ disabled: !!disabled, busy: !!busy }} disabled={disabled || busy} hitSlop={8}
       onPressIn={onTouch} onPress={onPress}
       style={({ pressed }) => [s.key, small && s.keySmall,
-        { borderColor: disabled && !busy ? c.line : tone === 'accent' ? c.orange : c.muted },
-        pressed && { backgroundColor: tone === 'accent' ? c.orange : c.text, transform: [{ scale: 0.94 }] }]}>
+        { borderColor: disabled && !busy ? c.line : tone === 'accent' ? c.accent : c.muted },
+        pressed && { backgroundColor: tone === 'accent' ? c.accent : c.text, transform: [{ scale: 0.94 }] }]}>
       {({ pressed }) => <Text style={[s.keyText, small && s.keyTextSmall,
-        { color: pressed ? c.onOrange : color }]}>{busy ? label + '…' : label}</Text>}
+        { color: pressed ? c.onAccent : color }]}>{busy ? label + '…' : label}</Text>}
     </Pressable>
   );
 }
@@ -100,7 +100,8 @@ export function Code({ children }: { children: string }) {
 }
 
 const s = StyleSheet.create({
-  glyph: { fontFamily: f.strong, width: 16, textAlign: 'center' },
+  // As tall as a line of the title beside it, so the two sit level.
+  glyph: { fontFamily: f.strong, width: 16, lineHeight: 20, textAlign: 'center' },
   rule: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 22 },
   line: { flex: 1, height: 1, backgroundColor: c.line },
   ruleText: { fontFamily: f.medium, fontSize: 12, color: c.muted, letterSpacing: 0.4 },
@@ -114,6 +115,6 @@ const s = StyleSheet.create({
   copy: { borderWidth: 1, borderColor: c.line, borderRadius: 5, paddingHorizontal: 9, paddingVertical: 4 },
   copyText: { fontFamily: f.medium, fontSize: 12, lineHeight: 17, color: c.soft },
   code: { flexDirection: 'row', backgroundColor: c.frame, borderWidth: 1, borderColor: c.line, borderRadius: 6, padding: 12 },
-  prompt: { fontFamily: f.strong, fontSize: 13, color: c.orange },
+  prompt: { fontFamily: f.strong, fontSize: 13, color: c.accent },
   codeText: { flex: 1, fontFamily: f.regular, fontSize: 13, lineHeight: 19, color: c.text },
 });

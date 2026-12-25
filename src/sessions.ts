@@ -14,7 +14,7 @@ export function providerName(id: ProviderId) {
 }
 
 export const providerColor: Record<ProviderId, string> = {
-  claude: colors.orange, codex: colors.soft, gemini: colors.blue,
+  claude: colors.accent, codex: colors.soft, gemini: colors.blue,
 };
 
 // Commands shown in Settings. Each runs on the computer, in that agent's own sign-in flow.

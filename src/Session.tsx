@@ -309,7 +309,7 @@ export default function Session({ ask, session, haptics, onBack, onClosed, onDog
           {renaming
             ? <TextInput value={nameDraft} onChangeText={setNameDraft} autoFocus selectTextOnFocus maxLength={120}
                 returnKeyType="done" onSubmitEditing={() => void saveName()} onBlur={() => void saveName()}
-                selectionColor={c.orange} keyboardAppearance="dark" accessibilityLabel="Session name"
+                selectionColor={c.accent} keyboardAppearance="dark" accessibilityLabel="Session name"
                 style={[s.title, s.rename]} />
             : <Pressable style={s.flex} onPress={tapTitle} accessibilityRole="header"
                 accessibilityLabel={title} accessibilityHint={times.started ? 'Double-tap quickly twice to rename' : undefined}
@@ -328,18 +328,18 @@ export default function Session({ ask, session, haptics, onBack, onClosed, onDog
       </View>
       <Rule />
       {!writing && <View style={s.main}>
-        {state === null ? <View style={s.hero}><ActivityIndicator color={c.orange} /></View>
+        {state === null ? <View style={s.hero}><ActivityIndicator color={c.accent} /></View>
         : <ScrollView ref={list} contentContainerStyle={s.messages}
             onContentSizeChange={() => { if (!find) list.current?.scrollToEnd({ animated: true }); }}>
             <View ref={content} collapsable={false} style={s.turns}>
             {turns.map((turn, i) => <View key={i} style={s.turn}>
-              <Text selectable style={s.prompt}><Text style={{ color: c.orange }}>❯ </Text>{turn.prompt}</Text>
+              <Text selectable style={s.prompt}><Text style={{ color: c.accent }}>❯ </Text>{turn.prompt}</Text>
               <Markdown text={turn.answer} feedback={feedback} saved={saved} find={find} onFound={showPiece}
                 onAxe={dogears && thread.current ? source => void axe(source) : undefined} />
               <View style={s.copyReply}><CopyButton text={turn.answer} label="copy reply" name="Copy reply" onCopy={() => feedback('press')} /></View>
             </View>)}
             {pending ? <View style={s.turn}>
-              <Text style={s.prompt}><Text style={{ color: c.orange }}>❯ </Text>{pending}</Text>
+              <Text style={s.prompt}><Text style={{ color: c.accent }}>❯ </Text>{pending}</Text>
               {steps.length > 0 && <Steps steps={steps} all={allSteps} onMore={() => setAllSteps(true)} />}
               {partial ? <Markdown text={partial} feedback={feedback} /> : null}
               {approval ? <View accessibilityLiveRegion="polite" style={s.ask}>
@@ -384,7 +384,7 @@ export default function Session({ ask, session, haptics, onBack, onClosed, onDog
           // Wait a beat, so a tap on Send lands before the box moves back down.
           onBlur={() => setTimeout(() => { if (alive.current && !input.current?.isFocused()) slide(false); }, 120)}
           multiline editable={!sending} scrollEnabled={writing} placeholder={'message ' + agent.toLowerCase()}
-          placeholderTextColor={c.faint} selectionColor={c.orange} keyboardAppearance="dark"
+          placeholderTextColor={c.faint} selectionColor={c.accent} keyboardAppearance="dark"
           accessibilityLabel={'Message ' + agent} style={[s.input, writing && s.inputOpen]} />
         <View style={[s.actions, writing && s.actionsOpen]}>
           {writing && <KeyButton label="done" accessibilityLabel="Hide keyboard"
@@ -424,15 +424,15 @@ function verb(tool: string) {
 }
 
 const s = StyleSheet.create({  flex: { flex: 1 },
-  header: { paddingHorizontal: 16, paddingTop: 6, paddingBottom: 10, gap: 8 },
+  header: { paddingHorizontal: 16, paddingTop: 4, paddingBottom: 10, gap: 6 },
   bar: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 30 },
-  back: { paddingVertical: 4, marginRight: 'auto' },
-  backText: { fontFamily: f.medium, fontSize: 13, color: c.muted },
+  back: { minHeight: 36, justifyContent: 'center', paddingRight: 16, marginRight: 'auto' },
+  backText: { fontFamily: f.strong, fontSize: 17, lineHeight: 24, color: c.soft },
   agent: { flexShrink: 1, fontFamily: f.medium, fontSize: 13 },
   ears: { flexDirection: 'row', alignItems: 'center', gap: 7, minHeight: 38, paddingHorizontal: 10, borderWidth: 1, borderColor: c.line, borderRadius: 6 },
   earCount: { fontFamily: f.strong, fontSize: 13, color: c.muted },
-  title: { flex: 1, fontFamily: f.strong, fontSize: 15, color: c.text },
-  rename: { borderBottomWidth: 1, borderBottomColor: c.orange, paddingVertical: 2 },
+  title: { fontFamily: f.strong, fontSize: 15, lineHeight: 20, color: c.text },
+  rename: { flex: 1, borderBottomWidth: 1, borderBottomColor: c.accent, paddingVertical: 2 },
   times: { fontFamily: f.regular, fontSize: 12, color: c.muted, marginLeft: 24, marginTop: -4 },
   closed: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingVertical: 12,
     borderTopWidth: 1, borderTopColor: c.line, backgroundColor: c.panel },
@@ -461,7 +461,7 @@ const s = StyleSheet.create({  flex: { flex: 1 },
   composer: { borderColor: c.line, borderWidth: 1, backgroundColor: c.frame, marginHorizontal: 14, marginTop: 6, marginBottom: 10,
     borderRadius: 8, paddingLeft: 14, paddingRight: 6, paddingVertical: 6, flexDirection: 'row', alignItems: 'flex-end', gap: 10 },
   open: { flex: 1, flexDirection: 'column', alignItems: 'stretch', marginTop: 10, paddingRight: 10, paddingBottom: 10,
-    borderColor: c.orange },
+    borderColor: c.accent },
   input: { flex: 1, fontFamily: f.regular, color: c.text, fontSize: 15, lineHeight: 21, maxHeight: 79,
     paddingTop: 8, paddingBottom: 8, outlineWidth: 0 },
   inputOpen: { maxHeight: undefined, fontSize: 17, lineHeight: 25, textAlignVertical: 'top' },

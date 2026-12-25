@@ -2,12 +2,12 @@ import * as Haptics from 'expo-haptics';
 import { Platform } from 'react-native';
 import type { SessionState } from './protocol';
 
-// One dark surface, #242424, with a few raised panels and the Tiny Axe orange as the accent.
+// One dark surface, #242424, with a few raised panels and one light green as the accent.
 export const colors = {
   bg: '#242424', panel: '#2B2B2B', raised: '#333333', line: '#3A3A3A', frame: '#1B1B1B',
   text: '#E8E6E1', soft: '#C4C1BA', muted: '#8C8A85', faint: '#5E5C58',
-  orange: '#F7691B', green: '#7FCB8A', amber: '#E8B44C', red: '#F0715F', blue: '#7AA7E0',
-  onOrange: '#1E1E1E',
+  accent: '#9CE5A0', green: '#9CE5A0', amber: '#E8B44C', red: '#F0715F', blue: '#7AA7E0',
+  onAccent: '#1E1E1E',
 };
 export const fonts = {
   regular: 'JetBrainsMono', medium: 'JetBrainsMonoMedium', strong: 'JetBrainsMonoBold',

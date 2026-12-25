@@ -8,7 +8,7 @@ const LINE = 8;
 // From empty sky to dense rock. Spaces separate glyphs so Pretext gives one segment each.
 const RAMP = ['.', '·', ':', '-', '=', '+', '*', 'x', '#', '%', '@'];
 const INK = [178, 175, 168];
-const ORANGE = [247, 105, 27];
+const ACCENT = [156, 229, 160];
 const SNOW = [96, 94, 90];
 
 const canvas = document.createElement('canvas');
@@ -81,7 +81,7 @@ function draw(time: number) {
       const glow = Math.max(0, 1 - Math.abs(x - sweep) / (width * 0.12));
       const peak = d < 0.4 && y < height * 0.45;
       const base = peak ? SNOW : INK;
-      const rgb = base.map((c, i) => Math.round(c + (ORANGE[i]! - c) * glow));
+      const rgb = base.map((c, i) => Math.round(c + (ACCENT[i]! - c) * glow));
       ctx.fillStyle = 'rgba(' + rgb.join(',') + ',' + (0.35 + 0.65 * Math.max(d, glow)).toFixed(2) + ')';
       ctx.fillText(glyph, x, y);
       x += widths.get(glyph) ?? space;

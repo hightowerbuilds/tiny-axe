@@ -38,7 +38,7 @@ defmodule TinyAxe.TUITest do
     assert Text.wrap("  the quick brown fox", 11) == ["  the quick", "  brown fox"]
     assert Text.wrap("abcdefghij kl\n\nz", 4) == ["abcd", "efgh", "ij", "kl", "", "z"]
     assert Text.fit(["漢字漢字"], 6) |> Text.width() == 6
-    assert Text.paint([{"x", [:orange, :bold]}, "y"]) |> IO.iodata_to_binary() == "\e[38;5;202;1mx\e[0my"
+    assert Text.paint([{"x", [:accent, :bold]}, "y"]) |> IO.iodata_to_binary() == "\e[38;5;114;1mx\e[0my"
   end
 
   test "the activity screen shows sessions, the newest of the reply, and what waits for the phone" do

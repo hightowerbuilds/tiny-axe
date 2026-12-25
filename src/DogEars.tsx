@@ -63,7 +63,7 @@ export default function DogEars({ ask, host, feedback, onOpen, only, onAll }: Pr
   }
   return (
     <ScrollView contentContainerStyle={s.content} keyboardShouldPersistTaps="handled"
-      refreshControl={<RefreshControl refreshing={busy && !!items?.length} onRefresh={() => void change({ kind: 'dogears' })} tintColor={c.orange} />}>
+      refreshControl={<RefreshControl refreshing={busy && !!items?.length} onRefresh={() => void change({ kind: 'dogears' })} tintColor={c.accent} />}>
       <View style={s.head}>
         <Text accessibilityRole="header" style={s.title}>dog ears</Text>
         {!!shown?.length && <CopyButton text={outline(shown)} label="copy all" name="Copy all dog ears" onCopy={() => feedback('press')} />}
@@ -73,10 +73,10 @@ export default function DogEars({ ask, host, feedback, onOpen, only, onAll }: Pr
         <Button label="show all" accessibilityLabel="Show all dog ears" onPress={onAll} />
       </View>}
       {!!error && <Text accessibilityLiveRegion="polite" style={[s.body, { color: c.red }]}>▲ {error}</Text>}
-      {!items || !shown ? (!error && <ActivityIndicator color={c.orange} style={{ marginTop: 30 }} />)
+      {!items || !shown ? (!error && <ActivityIndicator color={c.accent} style={{ marginTop: 30 }} />)
       : <>
         {!shown.length && <View style={s.empty}>
-          <Text style={s.emptyTitle}><Text style={{ color: c.orange }}>❯ </Text>nothing saved {only ? 'from this chat' : 'yet'}</Text>
+          <Text style={s.emptyTitle}><Text style={{ color: c.accent }}>❯ </Text>nothing saved {only ? 'from this chat' : 'yet'}</Text>
           <View style={s.hint}><Axe on size={16} />
             <Text style={[s.body, s.flex]}>Tap the axe beside any part of a reply to save it here, on {host || 'your computer'}.</Text>
           </View>

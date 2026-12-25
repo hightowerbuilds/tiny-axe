@@ -56,13 +56,13 @@ export default function Home(props: Props) {
   return (
     <View style={s.flex}>
       <ScrollView contentContainerStyle={s.content}
-        refreshControl={<RefreshControl refreshing={loading && sessions.length > 0} onRefresh={props.onRefresh} tintColor={c.orange} />}>
+        refreshControl={<RefreshControl refreshing={loading && sessions.length > 0} onRefresh={props.onRefresh} tintColor={c.accent} />}>
         <View style={s.head}>
           <Text accessibilityRole="header" style={s.title}>sessions</Text>
           <Button tone="accent" label="+ new" accessibilityLabel="New session" onPress={choose} />
         </View>
         {!!error && <Text accessibilityLiveRegion="polite" style={[s.body, { color: c.red }]}>▲ {error}</Text>}
-        {loading && !sessions.length ? <ActivityIndicator color={c.orange} style={{ marginTop: 30 }} />
+        {loading && !sessions.length ? <ActivityIndicator color={c.accent} style={{ marginTop: 30 }} />
         : !sessions.length ? <View style={s.empty}>
             <Text style={s.emptyTitle}><Text style={s.caret}>❯ </Text>no sessions yet</Text>
             <Text style={s.body}>Start one to put an agent to work on {host || 'your computer'}. It keeps going when you leave.</Text>
@@ -88,7 +88,7 @@ function Row({ session, holding, onPress, onHold, onArchive, onCancel }: {
   const count = session.turns + (session.turns === 1 ? ' msg' : ' msgs');
   const label = session.waiting ? 'waiting for your OK' : stateLook[session.state].label;
   if (holding) return (
-    <View style={[s.row, { backgroundColor: c.raised }]}>
+    <View style={[s.row, { alignItems: 'center', backgroundColor: c.raised }]}>
       <Text numberOfLines={1} style={[s.rowTitle, s.flex]}>{session.title}</Text>
       <Button label="cancel" accessibilityLabel="Keep in sessions" onPress={onCancel} />
       <Button tone="accent" label="→ history" accessibilityLabel={'Move ' + session.title + ' to history'} onPress={onArchive} />
@@ -129,7 +129,7 @@ function AgentSheet({ ask, host, providers, providersError, folders, start, onLo
             <Button label="esc" accessibilityLabel="Close" onPress={close} />
           </View>
           <Text style={s.body}>Choose an agent on your computer.</Text>
-          {!providers && !providersError && <ActivityIndicator color={c.orange} />}
+          {!providers && !providersError && <ActivityIndicator color={c.accent} />}
           {!!providersError && <View style={s.head}>
             <Text style={[s.body, s.flex, { color: c.red }]}>▲ {providersError}</Text>
             <Button label="retry" onPress={onLoadProviders} />
@@ -165,11 +165,11 @@ const s = StyleSheet.create({
   content: { padding: 18, paddingBottom: 32, gap: 14 },
   head: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
   title: { fontFamily: f.strong, fontSize: 17, color: c.text },
-  caret: { color: c.orange },
+  caret: { color: c.accent },
   body: { fontFamily: f.regular, fontSize: 13, color: c.soft, lineHeight: 20 },
   group: { gap: 2 },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 10, paddingHorizontal: 8, borderRadius: 6 },
-  rowTitle: { fontFamily: f.medium, fontSize: 14, color: c.text },
+  row: { flexDirection: 'row', alignItems: 'flex-start', gap: 10, paddingVertical: 10, paddingHorizontal: 8, borderRadius: 6 },
+  rowTitle: { fontFamily: f.medium, fontSize: 14, lineHeight: 20, color: c.text },
   meta: { fontFamily: f.regular, fontSize: 12, color: c.muted, marginTop: 2 },
   empty: { gap: 8, marginTop: 18, padding: 16, borderWidth: 1, borderColor: c.line, borderStyle: 'dashed', borderRadius: 8 },
   emptyTitle: { fontFamily: f.strong, fontSize: 15, color: c.text },
@@ -178,5 +178,5 @@ const s = StyleSheet.create({
     borderWidth: 1, borderColor: c.line, padding: 20, paddingBottom: 40, gap: 12 },
   agent: { flexDirection: 'row', alignItems: 'center', gap: 12, borderWidth: 1, borderColor: c.line, borderRadius: 8, padding: 12 },
   dot: { fontSize: 14, fontFamily: f.strong },
-  link: { fontFamily: f.medium, fontSize: 13, color: c.orange, padding: 6, textAlign: 'center' },
+  link: { fontFamily: f.medium, fontSize: 13, color: c.accent, padding: 6, textAlign: 'center' },
 });

@@ -32,7 +32,7 @@ export default function App() {
     <SafeAreaProvider>
       <StatusBar style="light" />
       <View style={s.background}>
-        {loaded || error ? <Shell /> : <ActivityIndicator color={c.orange} />}
+        {loaded || error ? <Shell /> : <ActivityIndicator color={c.accent} />}
       </View>
     </SafeAreaProvider>
   );
@@ -193,7 +193,7 @@ function Shell() {
     setTab(next);
   }
 
-  if (!ready) return <ActivityIndicator color={c.orange} />;
+  if (!ready) return <ActivityIndicator color={c.accent} />;
   const activeName = host || computers.list.find(x => x.code === computers.active)?.name;
   const status = !pair ? { color: c.faint, text: 'signed out' }
     : online === false ? { color: c.red, text: 'offline' }
@@ -203,7 +203,7 @@ function Shell() {
       <Pressable style={s.status} accessibilityRole="button" disabled={!!open}
         accessibilityLabel={'Tiny Axe on ' + (pair ? host || 'your computer' : 'no computer') + ', ' + status.text + '. Switch computers'}
         onPress={() => select('settings')}>
-        <Text style={s.brand}>tiny-axe</Text>
+        <Text style={s.brand}>Tiny Axe</Text>
         <Text numberOfLines={1} style={s.host}>▸ {pair ? (activeName || pair.address) : 'no computer'}{computers.list.length > 1 ? ' ⇄' : ''}</Text>
         <Text style={[s.online, { color: status.color }]}>● {status.text}</Text>
       </Pressable>
@@ -247,11 +247,11 @@ const s = StyleSheet.create({
   flex: { flex: 1 },
   status: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 8,
     backgroundColor: c.panel, borderBottomWidth: 1, borderBottomColor: c.line },
-  brand: { fontFamily: f.strong, fontSize: 13, color: c.orange },
+  brand: { fontFamily: f.strong, fontSize: 13, color: c.accent },
   host: { flex: 1, fontFamily: f.regular, fontSize: 13, color: c.muted, marginLeft: 8 },
   online: { fontFamily: f.medium, fontSize: 12 },
   tabs: { flexDirection: 'row', borderTopWidth: 1, borderTopColor: c.line, backgroundColor: c.panel },
   tab: { flexGrow: 1, paddingHorizontal: 4, alignItems: 'center', paddingVertical: 13, borderTopWidth: 2, borderTopColor: 'transparent', marginTop: -1 },
-  selected: { borderTopColor: c.orange },
+  selected: { borderTopColor: c.accent },
   tabText: { fontFamily: f.medium, fontSize: 13, color: c.muted },
 });
