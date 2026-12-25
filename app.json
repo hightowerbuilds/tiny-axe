@@ -15,9 +15,9 @@
       "web"
     ],
     "orientation": "portrait",
-    "userInterfaceStyle": "light",
+    "userInterfaceStyle": "dark",
     "icon": "./assets/icon.png",
-    "backgroundColor": "#F6F5EC",
+    "backgroundColor": "#242424",
     "ios": {
       "bundleIdentifier": "com.hightowerbuilds.tinyaxe",
       "supportsTablet": false,

@@ -8,7 +8,7 @@ export const PROVIDERS: { id: ProviderId; name: string }[] = [
   { id: 'claude', name: 'Claude' }, { id: 'codex', name: 'Codex' }, { id: 'gemini', name: 'Gemini' },
 ];
 export type Turn = { prompt: string; answer: string };
-// What the builder knows about each agent CLI. It never reads or forwards their tokens.
+// What the bridge knows about each agent CLI. It never reads or forwards their tokens.
 export type ProviderStatus = {
   id: ProviderId; installed: boolean; signedIn: boolean; chat: boolean; detail: string;
 };

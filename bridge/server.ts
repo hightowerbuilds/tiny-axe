@@ -10,7 +10,7 @@ import type { CheckProviders } from './providers.ts';
 const MAX_SESSIONS = 50;
 const MAX_TURNS = 200;
 export const MAX_JOBS = 3;
-const FAILED = 'The agent could not answer. Check it on your builder before retrying.';
+const FAILED = 'The agent could not answer. Check it on this computer before retrying.';
 
 type Session = {
   provider: ProviderId; cli?: string; title: string; turns: Turn[]; updated: number;
@@ -46,10 +46,10 @@ export function createBridge(key: string, host: string, agents: Partial<Record<P
       return { kind: 'error', message: 'This session expired. Start a new one.' };
     const provider = existing?.provider ?? body.provider ?? 'claude';
     const respond = PROVIDERS.some(p => p.id === provider) ? agents[provider] : undefined;
-    if (!respond) return { kind: 'error', message: 'Chat with this agent isn’t available on your builder yet.' };
+    if (!respond) return { kind: 'error', message: 'Chat with this agent isn’t available on this computer yet.' };
     if (existing?.state === 'working') return { kind: 'error', message: 'This session is still working.' };
     if ([...sessions.values()].filter(s => s.state === 'working').length >= MAX_JOBS)
-      return { kind: 'error', message: `Your builder is already running ${MAX_JOBS} agents. Try again when one finishes.` };
+      return { kind: 'error', message: `This computer is already running ${MAX_JOBS} agents. Try again when one finishes.` };
 
     const text = body.text.trim();
     const thread = body.thread ?? randomUUID();
@@ -110,9 +110,9 @@ export function createBridge(key: string, host: string, agents: Partial<Record<P
       }
       case 'providers':
         try { return { kind: 'providers', providers: await providers() }; }
-        catch { return { kind: 'error', message: 'Couldn’t check the agents on your builder.' }; }
+        catch { return { kind: 'error', message: 'Couldn’t check the agents on this computer.' }; }
       case 'chat': return chat(body, res);
-      default: return { kind: 'error', message: 'Update Tiny Axe on your builder.' };
+      default: return { kind: 'error', message: 'Update the Tiny Axe bridge on this computer.' };
     }
   }
 

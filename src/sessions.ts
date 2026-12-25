@@ -2,7 +2,7 @@ import { PROVIDERS, type ProviderId, type Reply, type Request } from './protocol
 import { colors } from './theme';
 
 export type OpenSession = { key: string; id?: string; provider: ProviderId; title?: string };
-// Sends a request to the paired builder. Returns null when the pairing changed in the meantime.
+// Sends a request to the computer in use. Returns null when the pairing changed in the meantime.
 export type Ask = (body: Request) => Promise<Reply | null>;
 
 export function providerName(id: ProviderId) {
@@ -13,7 +13,7 @@ export const providerColor: Record<ProviderId, string> = {
   claude: colors.orange, codex: colors.soft, gemini: colors.blue,
 };
 
-// Commands shown in Settings. Each runs on the builder, in that agent's own sign-in flow.
+// Commands shown in Settings. Each runs on the computer, in that agent's own sign-in flow.
 export const CONNECT: Record<ProviderId, { install: string; signIn: string; signInNote?: string }> = {
   claude: { install: 'curl -fsSL https://claude.ai/install.sh | bash', signIn: 'claude auth login' },
   codex: { install: 'npm install -g @openai/codex', signIn: 'codex login' },

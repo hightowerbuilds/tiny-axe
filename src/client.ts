@@ -63,13 +63,13 @@ export async function exchange(pair: Pair, body: Request, controller: AbortContr
         method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: wire, signal: controller.signal,
       });
     } catch {
-      throw new Error(controller.signal.aborted ? 'Request stopped. Check your builder before retrying.'
-        : 'Can’t reach your builder. Check Wi-Fi and the Tiny Axe bridge.');
+      throw new Error(controller.signal.aborted ? 'Request stopped. Check your computer before retrying.'
+        : 'Can’t reach your computer. Check Wi-Fi and that the Tiny Axe bridge is running.');
     }
-    if (res.status === 401) throw new Error('Scan a fresh code from your builder and check both clocks.');
-    if (!res.ok) throw new Error('Builder bridge unavailable. Check the pairing code.');
+    if (res.status === 401) throw new Error('Sign in to this computer again and check that both clocks are right.');
+    if (!res.ok) throw new Error('The Tiny Axe bridge isn’t answering. Check the pairing code.');
     const { packet } = open(await res.text(), pair.key);
-    if (packet.type !== 'reply' || packet.requestId !== wire.slice(0, 48)) throw new Error('Unexpected response from your builder.');
+    if (packet.type !== 'reply' || packet.requestId !== wire.slice(0, 48)) throw new Error('Unexpected response from your computer.');
     if (packet.body.kind === 'error') throw new Error(packet.body.message);
     return packet.body;
   } finally {

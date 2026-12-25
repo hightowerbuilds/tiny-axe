@@ -70,7 +70,7 @@ function Shell() {
   // Each request belongs to the pairing it started with. Answers for an older pairing are dropped.
   async function ask(body: Request) {
     const target = current.current;
-    if (!target) throw new Error('Pair a builder first.');
+    if (!target) throw new Error('Sign in to a computer first.');
     const controller = new AbortController();
     inflight.current.add(controller);
     try {
@@ -93,7 +93,7 @@ function Shell() {
       setError('');
     } catch (err) {
       setOnline(false);
-      setError(message(err, 'Couldn’t load sessions from your builder.'));
+      setError(message(err, 'Couldn’t load sessions from your computer.'));
     } finally {
       if (!quiet) setLoading(false);
     }
@@ -115,7 +115,7 @@ function Shell() {
       const reply = await ask({ kind: 'providers' });
       if (reply?.kind === 'providers') setProviders(reply.providers);
     } catch (err) {
-      setProvidersError(message(err, 'Couldn’t check the agents on your builder.'));
+      setProvidersError(message(err, 'Couldn’t check the agents on your computer.'));
     }
   }
 
