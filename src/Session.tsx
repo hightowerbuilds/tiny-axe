@@ -214,6 +214,6 @@ const s = StyleSheet.create({  flex: { flex: 1 },
     paddingTop: 8, paddingBottom: 8, outlineWidth: 0 },
   inputOpen: { maxHeight: undefined, fontSize: 17, lineHeight: 25, textAlignVertical: 'top' },
   actions: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  actionsOpen: { justifyContent: 'space-between', marginTop: 'auto' },
+  actionsOpen: { justifyContent: 'space-between', marginTop: 'auto', marginBottom: 20 },
   over: { fontFamily: f.medium, fontSize: 12, color: c.red },
 });
