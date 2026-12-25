@@ -97,7 +97,8 @@ compiles it. The older Node bridge still runs with `npm run bridge:node`
 while the Elixir one settles in; both use the same key, so phones stay signed
 in either way.
 
-This opens **Tiny Axe in the terminal** (`bin/tiny-axe`). It starts the bridge in the
+This opens **Tiny Axe in the terminal**. Run `npm run tui:install` once to get it as
+`tiny-axe-tui`, a command that works in any folder. It starts the bridge in the
 background, or connects to the one already running, and has four screens:
 
 | Screen | What it's for |

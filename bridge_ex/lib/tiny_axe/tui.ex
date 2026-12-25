@@ -3,7 +3,7 @@ defmodule TinyAxe.TUI do
   The Tiny Axe terminal app: connect a phone, sign in to agents, choose folders and watch what
   the agents are doing. Prompting stays on the phone.
 
-  `bin/tiny-axe` starts it with the terminal in raw mode and puts the terminal back afterwards,
+  `bin/tiny-axe-tui` starts it with the terminal in raw mode and puts the terminal back afterwards,
   even if this crashes. It is a client of the bridge, which runs as its own background program
   (`TinyAxe.Daemon`), so quitting here leaves phones connected.
 

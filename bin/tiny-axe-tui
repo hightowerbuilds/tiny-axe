@@ -16,7 +16,7 @@ if ! command -v mix >/dev/null 2>&1; then
   exit 1
 fi
 if ! [ -t 0 ] || ! [ -t 1 ]; then
-  echo "Run tiny-axe in a terminal window." >&2
+  echo "Run tiny-axe-tui in a terminal window." >&2
   exit 1
 fi
 { mix deps.get && mix compile; } >/dev/null 2>&1 || { mix deps.get && mix compile || exit 1; }

@@ -68,7 +68,7 @@ calls, for the security pass).
 
 ## The terminal app
 
-`bin/tiny-axe` (`npm run tui`) sets the bridge up and shows what it is doing. It never prompts an
+`bin/tiny-axe-tui` (`npm run tui`) sets the bridge up and shows what it is doing. It never prompts an
 agent. It is a separate program from the bridge and talks to it as a phone does, with the key
 saved on this computer (`TinyAxe.Client`), so it works the same whether it started the bridge or
 found one running.

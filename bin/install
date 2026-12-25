@@ -1,0 +1,17 @@
+#!/bin/sh
+# Makes `tiny-axe-tui` a command you can run in any folder, by linking to it from ~/.local/bin.
+set -eu
+here=$(cd "$(dirname "$0")" && pwd -P)
+dir="$HOME/.local/bin"
+link="$dir/tiny-axe-tui"
+mkdir -p "$dir"
+if [ -e "$link" ] && ! [ -L "$link" ]; then
+  echo "$link already exists and isn't a link, so it was left alone." >&2
+  exit 1
+fi
+ln -sfn "$here/tiny-axe-tui" "$link"
+echo "Installed. Run tiny-axe-tui in any folder."
+case ":$PATH:" in
+  *":$dir:"*) ;;
+  *) echo "First add this line to your shell's settings (~/.zshrc or ~/.bashrc): export PATH=\"\$HOME/.local/bin:\$PATH\"" ;;
+esac
