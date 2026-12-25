@@ -1,54 +1,104 @@
-import React, { useMemo } from 'react';
-import { Linking, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { parseMarkdown, tableLines, type Span } from './parseMarkdown';
-import { colors as c, fonts as f } from './theme';
+import React, { useMemo, useRef } from 'react';
+import { Linking, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import Axe from './Axe';
+import { chromeUrl } from './links';
+import { readMarkdown, tableLines, type Block, type Span } from './parseMarkdown';
+import { CopyButton } from './Term';
+import { colors as c, fonts as f, type Feedback } from './theme';
+
+// Links open in Chrome on the iPhone, or in the default browser when Chrome isn't installed.
+async function openLink(url: string) {
+  try {
+    await Linking.openURL(Platform.OS === 'ios' ? chromeUrl(url) : url);
+  } catch {
+    await Linking.openURL(url).catch(() => undefined);
+  }
+}
+
+export type Box = React.ComponentRef<typeof View>;
+type Props = {
+  text: string;
+  feedback?: (kind: Feedback) => void;
+  // With onAxe, each piece has an axe beside it; saved says which ones are dog-eared.
+  onAxe?: (source: string) => void;
+  saved?: Set<string>;
+  // The piece to scroll to, and where it turned out to be.
+  find?: string;
+  onFound?: (piece: Box) => void;
+  // flush: no margin on the left.
+  flush?: boolean;
+};
 
 // Draws an agent's Markdown reply in the app's terminal style.
-export default function Markdown({ text }: { text: string }) {
-  const blocks = useMemo(() => parseMarkdown(text), [text]);
+export default function Markdown({ text, feedback, onAxe, saved, find, onFound, flush }: Props) {
+  const pieces = useMemo(() => readMarkdown(text), [text]);
+  const found = useRef<Box>(null);
+  const target = find ? pieces.findIndex(p => p.source === find) : -1;
   return (
-    <View style={s.body}>
-      {blocks.map((block, i) => {
-        switch (block.kind) {
-          case 'heading':
-            return <Text key={i} selectable accessibilityRole="header"
-              style={[s.heading, block.level === 1 ? s.h1 : block.level === 2 ? s.h2 : s.h3]}>
-              <Inline spans={block.spans} />
-            </Text>;
-          case 'paragraph':
-            return <Text key={i} selectable style={s.text}><Inline spans={block.spans} /></Text>;
-          case 'list':
-            return <View key={i} style={s.list}>
-              {block.items.map((item, j) => <View key={j} style={[s.item, { paddingLeft: item.depth * 16 }]}>
-                <Text style={[s.text, s.marker]}>{/\d/.test(item.marker) ? item.marker.replace(')', '.') : item.depth ? '◦' : '•'}</Text>
-                <Text selectable style={[s.text, s.flex]}><Inline spans={item.spans} /></Text>
-              </View>)}
-            </View>;
-          case 'code':
-            return <View key={i} style={s.code}>
-              {!!block.lang && <Text style={s.lang}>{block.lang}</Text>}
-              <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-                <Text selectable style={s.codeText}>{block.text}</Text>
-              </ScrollView>
-            </View>;
-          case 'quote':
-            return <View key={i} style={s.quote}><Text selectable style={[s.text, s.quoteText]}><Inline spans={block.spans} /></Text></View>;
-          case 'table': {
-            const t = tableLines(block.head, block.rows);
-            return <ScrollView key={i} horizontal showsHorizontalScrollIndicator={false} style={s.table}>
-              <Text selectable style={s.tableText}>
-                <Text style={s.tableHead}>{t.head}</Text>{'\n'}
-                <Text style={{ color: c.faint }}>{t.rule}</Text>{'\n'}
-                {t.rows.join('\n')}
-              </Text>
-            </ScrollView>;
-          }
-          case 'rule':
-            return <View key={i} style={s.rule} />;
-        }
+    <View style={[s.body, flush && { paddingLeft: 0 }]}>
+      {pieces.map(({ block, source }, i) => {
+        const on = !!saved?.has(source);
+        const name = source.replace(/\s+/g, ' ').slice(0, 40);
+        return <View key={i} style={on && s.saved} ref={i === target ? found : undefined}
+          onLayout={i === target ? () => { if (found.current) onFound?.(found.current); } : undefined}>
+          {onAxe && block.kind !== 'rule' && <Pressable accessibilityRole="button" accessibilityState={{ selected: on }}
+            accessibilityLabel={(on ? 'Remove dog ear: ' : 'Dog-ear: ') + name} onPress={() => onAxe(source)}
+            hitSlop={{ left: 15, right: 3, top: 5, bottom: 5 }} style={({ pressed }) => [s.axe, pressed && { opacity: 0.5 }]}>
+            <Axe on={on} />
+          </Pressable>}
+          <Piece block={block} feedback={feedback} />
+        </View>;
       })}
     </View>
   );
+}
+
+function Piece({ block, feedback }: { block: Block; feedback?: (kind: Feedback) => void }) {
+  switch (block.kind) {
+    case 'heading':
+      return <Text selectable accessibilityRole="header"
+        style={[s.heading, block.level === 1 ? s.h1 : block.level === 2 ? s.h2 : s.h3]}>
+        <Inline spans={block.spans} />
+      </Text>;
+    case 'paragraph':
+      return <Text selectable style={s.text}><Inline spans={block.spans} /></Text>;
+    case 'list':
+      return <View style={s.list}>
+        {block.items.map((item, j) => <View key={j} style={[s.item, { paddingLeft: item.depth * 16 }]}>
+          <Text style={[s.text, s.marker]}>{/\d/.test(item.marker) ? item.marker.replace(')', '.') : item.depth ? '◦' : '•'}</Text>
+          <Text selectable style={[s.text, s.flex]}><Inline spans={item.spans} /></Text>
+        </View>)}
+      </View>;
+    case 'code': {
+      // A block labelled "copy" is ordinary text to copy, so it wraps instead of scrolling.
+      const plain = block.lang === 'copy';
+      return <View style={s.code}>
+        <View style={s.codeHead}>
+          <Text style={s.lang}>{plain ? '' : block.lang}</Text>
+          <CopyButton text={block.text} name={'Copy: ' + block.text.replace(/\s+/g, ' ').slice(0, 40)}
+            onCopy={() => feedback?.('press')} />
+        </View>
+        {plain ? <Text selectable style={s.codeText}>{block.text}</Text>
+        : <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+            <Text selectable style={s.codeText}>{block.text}</Text>
+          </ScrollView>}
+      </View>;
+    }
+    case 'quote':
+      return <View style={s.quote}><Text selectable style={[s.text, s.quoteText]}><Inline spans={block.spans} /></Text></View>;
+    case 'table': {
+      const t = tableLines(block.head, block.rows);
+      return <ScrollView horizontal showsHorizontalScrollIndicator={false} style={s.table}>
+        <Text selectable style={s.tableText}>
+          <Text style={s.tableHead}>{t.head}</Text>{'\n'}
+          <Text style={{ color: c.faint }}>{t.rule}</Text>{'\n'}
+          {t.rows.join('\n')}
+        </Text>
+      </ScrollView>;
+    }
+    case 'rule':
+      return <View style={s.rule} />;
+  }
 }
 
 function Inline({ spans }: { spans: Span[] }) {
@@ -58,7 +108,7 @@ function Inline({ spans }: { spans: Span[] }) {
       span.code && s.inlineCode, span.href && s.link,
     ];
     return <Text key={i} style={style}
-      onPress={span.href ? () => void Linking.openURL(span.href!) : undefined}
+      onPress={span.href ? () => void openLink(span.href!) : undefined}
       accessibilityRole={span.href ? 'link' : undefined}>{span.text}</Text>;
   })}</>;
 }
@@ -66,6 +116,8 @@ function Inline({ spans }: { spans: Span[] }) {
 const s = StyleSheet.create({
   body: { gap: 10, paddingLeft: 17 },
   flex: { flex: 1 },
+  axe: { position: 'absolute', left: -18, top: 0, bottom: 0, width: 15, paddingTop: 4 },
+  saved: { backgroundColor: c.panel, borderRadius: 4 },
   text: { fontFamily: f.regular, fontSize: 14, lineHeight: 22, color: c.soft },
   heading: { fontFamily: f.strong, color: c.text, marginTop: 4 },
   h1: { fontSize: 17, lineHeight: 25 },
@@ -80,7 +132,8 @@ const s = StyleSheet.create({
   item: { flexDirection: 'row', gap: 8 },
   marker: { color: c.orange, minWidth: 12 },
   code: { backgroundColor: c.frame, borderColor: c.line, borderWidth: 1, borderRadius: 6, paddingHorizontal: 12, paddingVertical: 10 },
-  lang: { fontFamily: f.medium, fontSize: 10.5, color: c.faint, marginBottom: 6 },
+  codeHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 },
+  lang: { fontFamily: f.medium, fontSize: 12, color: c.muted },
   codeText: { fontFamily: f.regular, fontSize: 12.5, lineHeight: 19, color: c.text },
   quote: { borderLeftWidth: 2, borderLeftColor: c.line, paddingLeft: 10 },
   quoteText: { color: c.muted },

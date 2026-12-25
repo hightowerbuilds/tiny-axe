@@ -27,6 +27,13 @@ export type SessionInfo = {
 export type Folder = { id: string; name: string; path: string; ask?: boolean };
 // A tool call the agent wants to make: summary is one line (a command, "edit README.md"), detail the rest.
 export type Approval = { call: string; tool: string; summary: string; detail: string };
+// A piece of a chat saved with the axe (clip), or a heading that groups them into an outline.
+// text is the piece's own Markdown, exactly as it stands in the reply, so the phone can find it
+// there again. thread is left out once that session is gone; archived means it is in History.
+export type DogEar = {
+  id: string; kind: 'clip' | 'heading'; text: string; created: number;
+  thread?: string; title?: string; provider?: ProviderId; archived?: boolean;
+};
 export type Request =
   | { kind: 'ping' }
   // background: return at once and keep working after the phone leaves. Without it the reply waits.
@@ -42,6 +49,12 @@ export type Request =
   | { kind: 'archive'; thread: string }
   | { kind: 'restore'; thread: string }
   | { kind: 'rename'; thread: string; title: string }
+  // Dog ears: every change answers with the whole list.
+  | { kind: 'dogears' }
+  | { kind: 'dogear'; thread: string; text: string }
+  | { kind: 'dogear-heading'; text: string }
+  | { kind: 'undogear'; id: string }
+  | { kind: 'order-dogears'; ids: string[] }
   | { kind: 'providers' };
 export type Reply =
   | { kind: 'ready'; host: string; features?: string[] }
@@ -59,6 +72,7 @@ export type Reply =
   | { kind: 'archived'; thread: string }
   | { kind: 'restored'; thread: string }
   | { kind: 'renamed'; thread: string; title: string }
+  | { kind: 'dogears'; dogears: DogEar[] }
   | { kind: 'providers'; providers: ProviderStatus[] }
   | { kind: 'error'; message: string };
 

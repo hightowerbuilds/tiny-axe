@@ -1,17 +1,17 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator, Keyboard, KeyboardAvoidingView, LayoutAnimation, Platform, Pressable, ScrollView, StyleSheet, Text,
   TextInput, View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import Markdown from './Markdown';
+import Markdown, { type Box } from './Markdown';
 import { confirmOwner } from './owner';
 import Thinking from './Thinking';
 import { colors as c, fonts as f, vibrate, type Feedback } from './theme';
-import { MAX_PROMPT, type Approval, type SessionState, type Turn } from './protocol';
+import { MAX_PROMPT, type Approval, type DogEar, type SessionState, type Turn } from './protocol';
 import { providerColor, providerName, type Ask, type OpenSession } from './sessions';
 import { stamp } from './time';
-import { Button, KeyButton, Rule, Spinner, StateGlyph } from './Term';
+import { Button, CopyButton, KeyButton, Rule, Spinner, StateGlyph } from './Term';
 
 type Props = {
   ask: Ask;
@@ -40,6 +40,12 @@ export default function Session({ ask, session, haptics, onBack, onClosed }: Pro
   // What the agent has done so far this turn ("read README.md", "run npm test").
   const [steps, setSteps] = useState<string[]>([]);
   const [allSteps, setAllSteps] = useState(false);
+  // null until the bridge lists them; an older bridge has none, so no axes show.
+  const [dogears, setDogears] = useState<DogEar[] | null>(null);
+  const axing = useRef(false);
+  // Opened from a dog ear: scroll to that piece instead of the end.
+  const [find, setFind] = useState(session.find);
+  const content = useRef<Box>(null);
   const folder = useRef(session.folder);
   // The name, the times, and whether it is in History; double-tapping the name renames it.
   const [name, setName] = useState(session.title ?? '');
@@ -76,6 +82,8 @@ export default function Session({ ask, session, haptics, onBack, onClosed }: Pro
   // Leaving only stops watching. The agent keeps working on your computer.
   useEffect(() => {
     if (session.id) void load(session.id);
+    ask({ kind: 'dogears' }).then(reply => { if (alive.current && reply?.kind === 'dogears') setDogears(reply.dogears); })
+      .catch(() => undefined);
     return () => { alive.current = false; clearTimeout(timer.current); };
   }, []);
 
@@ -113,6 +121,26 @@ export default function Session({ ask, session, haptics, onBack, onClosed }: Pro
     }
   }
 
+  const saved = useMemo(() => new Set(dogears?.filter(d => d.kind === 'clip' && d.thread === thread.current).map(d => d.text)), [dogears]);
+  async function axe(source: string) {
+    const id = thread.current;
+    if (!id || axing.current) return;
+    axing.current = true;
+    feedback('press');
+    const old = dogears?.find(d => d.thread === id && d.text === source);
+    try {
+      const reply = await ask(old ? { kind: 'undogear', id: old.id } : { kind: 'dogear', thread: id, text: source });
+      if (alive.current && reply?.kind === 'dogears') setDogears(reply.dogears);
+    } catch (err) {
+      if (alive.current) report(err instanceof Error ? err.message : 'Couldn’t save that dog ear.');
+    } finally {
+      axing.current = false;
+    }
+  }
+  function showPiece(piece: Box) {
+    if (content.current) piece.measureLayout(content.current, (_x, y) => list.current?.scrollTo({ y: Math.max(0, y - 40), animated: false }), () => undefined);
+  }
+
   function clearHints() {
     setError('');
   }
@@ -124,6 +152,7 @@ export default function Session({ ask, session, haptics, onBack, onClosed }: Pro
     if (!canSend || sending) return;
     const text = draft.trim();
     lastPrompt.current = text;
+    setFind(undefined);
     clearHints();
     setSending(true);
     Keyboard.dismiss();
@@ -185,6 +214,7 @@ export default function Session({ ask, session, haptics, onBack, onClosed }: Pro
   }
 
   const title = name || turns[0]?.prompt || pending || 'new session';
+  const back = session.from ?? 'sessions';
   const canMove = !!thread.current && !working && !busy && !archived && !!times.started;
 
   function tapTitle() {
@@ -253,10 +283,10 @@ export default function Session({ ask, session, haptics, onBack, onClosed }: Pro
       keyboardVerticalOffset={-insets.bottom}>
       <View style={s.header}>
         <View style={s.bar}>
-          <Pressable accessibilityRole="button" accessibilityLabel={session.archived ? "Back to history" : "Back to sessions"} hitSlop={10}
+          <Pressable accessibilityRole="button" accessibilityLabel={'Back to ' + back} hitSlop={10}
             onPress={() => { feedback('tick'); Keyboard.dismiss(); onBack(); }}
             style={({ pressed }) => [s.back, pressed && { opacity: 0.6 }]}>
-            <Text style={s.backText}>‹ {session.archived ? 'history' : 'sessions'}</Text>
+            <Text style={s.backText}>‹ {back}</Text>
           </Pressable>
           <Text numberOfLines={1} style={[s.agent, { color: providerColor[session.provider] }]}>
             ● {agent.toLowerCase()}{folder.current ? <Text style={{ color: c.soft }}> · {folder.current}</Text> : null}
@@ -288,15 +318,18 @@ export default function Session({ ask, session, haptics, onBack, onClosed }: Pro
       {!writing && <View style={s.main}>
         {state === null ? <View style={s.hero}><ActivityIndicator color={c.orange} /></View>
         : <ScrollView ref={list} contentContainerStyle={s.messages}
-            onContentSizeChange={() => list.current?.scrollToEnd({ animated: true })}>
+            onContentSizeChange={() => { if (!find) list.current?.scrollToEnd({ animated: true }); }}>
+            <View ref={content} collapsable={false} style={s.turns}>
             {turns.map((turn, i) => <View key={i} style={s.turn}>
               <Text selectable style={s.prompt}><Text style={{ color: c.orange }}>❯ </Text>{turn.prompt}</Text>
-              <Markdown text={turn.answer} />
+              <Markdown text={turn.answer} feedback={feedback} saved={saved} find={find} onFound={showPiece}
+                onAxe={dogears && thread.current ? source => void axe(source) : undefined} />
+              <View style={s.copyReply}><CopyButton text={turn.answer} label="copy reply" name="Copy reply" onCopy={() => feedback('press')} /></View>
             </View>)}
             {pending ? <View style={s.turn}>
               <Text style={s.prompt}><Text style={{ color: c.orange }}>❯ </Text>{pending}</Text>
               {steps.length > 0 && <Steps steps={steps} all={allSteps} onMore={() => setAllSteps(true)} />}
-              {partial ? <Markdown text={partial} /> : null}
+              {partial ? <Markdown text={partial} feedback={feedback} /> : null}
               {approval ? <View accessibilityLiveRegion="polite" style={s.ask}>
                 <Text style={s.askHead}><Text style={{ color: c.amber }}>▲ </Text>{agent.toLowerCase()} wants to {verb(approval.tool)}</Text>
                 <Text selectable style={s.askSummary}>{approval.summary}</Text>
@@ -317,6 +350,7 @@ export default function Session({ ask, session, haptics, onBack, onClosed }: Pro
                 <Thinking />
               </>}
             </View> : null}
+            </View>
           </ScrollView>}
       </View>}
       {!!error && <View accessibilityLiveRegion="polite" style={s.note}>
@@ -389,7 +423,9 @@ const s = StyleSheet.create({  flex: { flex: 1 },
   main: { flex: 1, overflow: 'hidden', minHeight: 0 },
   hero: { flex: 1, justifyContent: 'center', alignItems: 'center' },
   sub: { color: c.muted, fontFamily: f.regular, fontSize: 13, lineHeight: 20 },
-  messages: { paddingHorizontal: 16, paddingTop: 16, paddingBottom: 24, gap: 22 },
+  messages: { paddingHorizontal: 16, paddingTop: 16, paddingBottom: 24 },
+  turns: { gap: 22 },
+  copyReply: { flexDirection: 'row', paddingLeft: 17 },
   turn: { gap: 8 },
   prompt: { fontFamily: f.medium, fontSize: 14, lineHeight: 21, color: c.text },
   ask: { marginLeft: 17, borderWidth: 1, borderColor: c.amber, borderRadius: 8, padding: 12, gap: 8, backgroundColor: c.panel },

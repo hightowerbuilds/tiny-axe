@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseInline, parseMarkdown, tableLines } from '../src/parseMarkdown.ts';
+import { parseInline, parseMarkdown, readMarkdown, tableLines } from '../src/parseMarkdown.ts';
+import { chromeUrl } from '../src/links.ts';
+import { outline } from '../src/outline.ts';
 
 test('inline styles nest and leave plain text alone', () => {
   assert.deepEqual(parseInline('plain'), [{ text: 'plain' }]);
@@ -43,4 +45,38 @@ test('tables line up in columns', () => {
   assert.deepEqual(tableLines(t.head, t.rows), {
     head: 'Name    Size', rule: '──────  ────', rows: ['app     12', 'bridge  3'],
   });
+});
+
+test('bare web addresses become links, without the punctuation around them', () => {
+  const links = (text: string) => parseInline(text).filter(s => s.href).map(s => [s.text, s.href]);
+  const same = (url: string) => [[url, url]];
+  assert.deepEqual(parseInline('See https://example.com/a_b_c?x=1. Then go'), [
+    { text: 'See ' }, { text: 'https://example.com/a_b_c?x=1', href: 'https://example.com/a_b_c?x=1' }, { text: '. Then go' },
+  ]);
+  assert.deepEqual(links('(at https://example.com/x)'), same('https://example.com/x'));
+  assert.deepEqual(links('https://en.wikipedia.org/wiki/Axe_(tool)'), same('https://en.wikipedia.org/wiki/Axe_(tool)'));
+  assert.deepEqual(links('<https://example.com/y>, **https://example.com/z**'),
+    [...same('https://example.com/y'), ...same('https://example.com/z')]);
+  assert.deepEqual(links('[tool](https://en.wikipedia.org/wiki/Axe_(tool))'), [['tool', 'https://en.wikipedia.org/wiki/Axe_(tool)']]);
+  assert.deepEqual(links('[https://a.example](https://b.example)'), [['https://a.example', 'https://b.example']]);
+  assert.deepEqual(links('`https://example.com` and javascript:alert(1)'), []);
+});
+
+test('links are handed to Chrome', () => {
+  assert.equal(chromeUrl('https://example.com/a?b=http://c'), 'googlechromes://example.com/a?b=http://c');
+  assert.equal(chromeUrl('http://192.168.1.2:3000/'), 'googlechrome://192.168.1.2:3000/');
+});
+
+test('each piece keeps the Markdown it was written as, which reads back as the same piece', () => {
+  const source = '# Plan\n\nFirst **line**\nsame paragraph.\n- one\n  - nested\n\n```copy\nHi there\n```\n> a\n> b\n\n| A | B |\n|---|---|\n| 1 | 2 |\nlast';
+  const pieces = readMarkdown(source);
+  assert.deepEqual(pieces.map(p => p.source), ['# Plan', 'First **line**\nsame paragraph.', '- one\n  - nested',
+    '```copy\nHi there\n```', '> a\n> b', '| A | B |\n|---|---|\n| 1 | 2 |', 'last']);
+  for (const p of pieces) assert.deepEqual(parseMarkdown(p.source), [p.block]);
+  assert.equal(readMarkdown('```\nhalf')[0]!.source, '```\nhalf');
+});
+
+test('dog ears copy as one outline', () => {
+  assert.equal(outline([{ kind: 'heading', text: 'To do' }, { kind: 'clip', text: '- one\n- two ' }, { kind: 'clip', text: 'three' }]),
+    '## To do\n\n- one\n- two\n\nthree');
 });

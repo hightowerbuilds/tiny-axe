@@ -9,6 +9,7 @@ import { JetBrainsMono_700Bold } from '@expo-google-fonts/jetbrains-mono/700Bold
 import Home from './src/Home';
 import Session from './src/Session';
 import History from './src/History';
+import DogEars from './src/DogEars';
 import Settings from './src/Settings';
 import { colors as c, fonts as f, vibrate } from './src/theme';
 import { addComputer, exchange, loadComputers, removeComputer, saveComputers, type Computers } from './src/client';
@@ -16,7 +17,7 @@ import { decodePair } from './src/protocol';
 import type { Folder, Pair, ProviderStatus, Request, SessionInfo } from './src/protocol';
 import type { OpenSession } from './src/sessions';
 
-type Tab = 'sessions' | 'history' | 'settings';
+type Tab = 'sessions' | 'history' | 'dogears' | 'settings';
 // While an agent works, the list checks back this often to catch it finishing.
 const LIST_POLL_MS = 3500;
 
@@ -203,12 +204,16 @@ function Shell() {
                 onSettings={() => select('settings')} onArchive={info => void archive(info)} />
             : tab === 'history' && pair
             ? <History ask={ask} host={host}
-                onOpen={info => { if (haptics) vibrate('tick'); setOpen({ key: info.id, id: info.id, provider: info.provider, title: info.title, folder: info.folder, archived: true }); }} />
+                onOpen={info => { if (haptics) vibrate('tick'); setOpen({ key: info.id, id: info.id, provider: info.provider, title: info.title, folder: info.folder, archived: true, from: 'history' }); }} />
+            : tab === 'dogears' && pair
+            ? <DogEars ask={ask} host={host} feedback={kind => { if (haptics) vibrate(kind); }}
+                onOpen={d => { if (haptics) vibrate('tick'); setOpen({ key: d.id, id: d.thread, provider: d.provider ?? 'claude', title: d.title, archived: d.archived, from: 'dog ears', find: d.text }); }} />
             : <Settings pair={pair} host={host} computers={computers} onAdd={addOne} onUse={pickOne} onRemove={removeOne} haptics={haptics} setHaptics={setHaptics}
                 providers={providers} providersError={providersError} onLoadProviders={fresh => void loadProviders(fresh)} />}
         </View>
         <View style={s.tabs} accessibilityRole="tablist">
-          {([['sessions', 'Sessions', anyWorking ? 'sessions ⠿' : 'sessions'], ['history', 'History', 'history'], ['settings', 'Settings', 'settings']] as const)
+          {([['sessions', 'Sessions', anyWorking ? 'sessions ⠿' : 'sessions'], ['history', 'History', 'history'],
+            ['dogears', 'Dog ears', 'dog ears'], ['settings', 'Settings', 'settings']] as const)
             .map(([id, label, text]) => <Pressable key={id} accessibilityRole="tab" accessibilityLabel={label}
               accessibilityState={{ selected: tab === id }} onPress={() => select(id)} style={[s.tab, tab === id && s.selected]}>
               <Text style={[s.tabText, tab === id && { color: c.text }]}>{tab === id ? '[ ' + text + ' ]' : text}</Text>
@@ -229,7 +234,7 @@ const s = StyleSheet.create({
   host: { flex: 1, fontFamily: f.regular, fontSize: 13, color: c.muted, marginLeft: 8 },
   online: { fontFamily: f.medium, fontSize: 12 },
   tabs: { flexDirection: 'row', borderTopWidth: 1, borderTopColor: c.line, backgroundColor: c.panel },
-  tab: { flex: 1, alignItems: 'center', paddingVertical: 13, borderTopWidth: 2, borderTopColor: 'transparent', marginTop: -1 },
+  tab: { flexGrow: 1, paddingHorizontal: 4, alignItems: 'center', paddingVertical: 13, borderTopWidth: 2, borderTopColor: 'transparent', marginTop: -1 },
   selected: { borderTopColor: c.orange },
   tabText: { fontFamily: f.medium, fontSize: 13, color: c.muted },
 });

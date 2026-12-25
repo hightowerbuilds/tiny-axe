@@ -60,6 +60,7 @@ TinyAxe.Bridge  (Supervisor, :rest_for_one)
 | --- | --- |
 | `sessions` | id (the phone's handle), provider, the CLI's own session id, title, updated, state, pending prompt, error |
 | `turns` | session, n, prompt, answer (the last 200 per session) |
+| `dogears` | saved pieces and headings: kind, text, session, title, provider, created, position |
 
 Partial replies are kept in memory only; the saved turn is the finished answer. Planned
 additions: `events` (protocol v2, below), `folders` (agent access) and `audit` (approved tool
@@ -131,7 +132,7 @@ and Google directly (a Secretary task).
 One route, `POST /v1/chat`. The body is `hex(nonce) ‖ hex(secretbox(json))` under the
 computer's key, with `{type: "request", time, body}` inside. The reply is sealed the same way
 and names the request's nonce. Requests: `ping`, `chat`, `sessions`, `session`, `stop`,
-`providers`, `folders`, `approve`, `history`, `archive`, `restore`, `rename`. `archive` moves a
+`providers`, `folders`, `approve`, `history`, `archive`, `restore`, `rename`, and those for dog ears (below). `archive` moves a
 session to History (refused while its agent works), `restore` brings it back, still holding
 its agent's own conversation id, and `history` lists those sessions with `started` and `ended`.
 A session in History refuses new messages until it is restored. `rename {thread, title}` takes
@@ -139,7 +140,21 @@ A session in History refuses new messages until it is restored. `rename {thread,
 `title`, `updated` and, in History, `ended`. The phone checks a working session every second; `session`
 carries `partial` while the agent writes and `approval` while it waits for you.
 `ready.features` lists what the bridge supports (`sessions`, `providers`, `background`,
-`folders`, `approvals`, `history`, `rename`).
+`folders`, `approvals`, `history`, `rename`, `dogears`).
+
+**Dog ears** are pieces of replies saved with the axe, plus the headings that group them into
+an outline. `dogears` lists them in order; `dogear {thread, text}` saves a piece,
+`dogear-heading {text}` adds a heading, `undogear {id}` removes either, and
+`order-dogears {ids}` puts them in a new order. Each answers with the whole list. A piece is
+saved as its own Markdown, exactly as it stands in the reply, which is how the phone finds it in
+the chat again. It keeps its text when the session is deleted or its older turns are trimmed;
+only the link back goes. Up to 500, each up to 20,000 characters.
+
+**What agents are told.** `TinyAxe.Agents.Phone` holds a short note: put things to copy in
+their own code block (each has a copy button; the label `copy` makes ordinary text wrap) and
+write links as full addresses. Claude gets it through `--append-system-prompt`; Codex and
+Antigravity get it above the first message of a new conversation. It is never saved in the
+session. Checked with all three real CLIs.
 
 Agent access rides on this version for now:
 

@@ -3,7 +3,9 @@ import { colors } from './theme';
 
 // folderId: the folder a new session starts in. folder: its name, for showing.
 // archived: opened from History, so it shows a reopen button instead of the message box.
-export type OpenSession = { key: string; id?: string; provider: ProviderId; title?: string; folderId?: string; folder?: string; archived?: boolean };
+export type OpenSession = { key: string; id?: string; provider: ProviderId; title?: string; folderId?: string; folder?: string; archived?: boolean;
+  // from: the screen to go back to. find: a dog-eared piece to scroll to.
+  from?: 'sessions' | 'history' | 'dog ears'; find?: string };
 // Sends a request to the computer in use. Returns null when the pairing changed in the meantime.
 export type Ask = (body: Request) => Promise<Reply | null>;
 

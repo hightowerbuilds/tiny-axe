@@ -4,7 +4,7 @@
 # event across two writes and pausing between pieces.
 prompt=$(cat)
 case "$*" in
-  *"--include-partial-messages"*"--resume abc"*) ;;
+  *"--include-partial-messages"*"--append-system-prompt"*"copy button"*"--resume abc"*) ;;
   *) printf '%s\n' '{"type":"result","is_error":true,"result":"wrong args","session_id":"x"}'; exit 0 ;;
 esac
 [ "$prompt" = "--hi there" ] || { printf '%s\n' '{"type":"result","is_error":true,"result":"wrong prompt","session_id":"x"}'; exit 0; }

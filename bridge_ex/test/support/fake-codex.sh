@@ -10,11 +10,15 @@ case "$*" in
 esac
 printf '%s\n' "{\"type\":\"thread.started\",\"thread_id\":\"$thread\"}"
 printf '%s\n' '{"type":"turn.started"}'
-if [ "$prompt" = "break" ]; then
+if [ "${prompt##*)}" = "$(printf '\n\nbreak')" ]; then
   printf '%s\n' '{"type":"turn.failed","error":{"message":"usage limit"}}'
   exit 0
 fi
-[ "$prompt" = "--hi there" ] || exit 1
+case "$thread:$prompt" in
+  "new-thread:(Note from the app"*"copy button"*"--hi there") ;;
+  "old-thread:--hi there") ;;
+  *) exit 1 ;;
+esac
 printf '%s\n' '{"type":"item.completed","item":{"id":"item_0","type":"agent_message","text":"Looking into it.","phase":"commentary"}}'
 sleep 0.3
 printf '%s\n' '{"type":"item.completed","item":{"id":"item_1","type":"agent_message","text":"Hello 🌲","phase":"final_answer"}}'

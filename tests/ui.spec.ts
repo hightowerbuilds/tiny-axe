@@ -343,3 +343,56 @@ test('a session moves to history with its times, reopens where it left off, and 
   await page.getByLabel('Move to history').tap();
   await expect(page.getByText('no sessions yet')).toBeVisible();
 });
+
+test('dog-ear pieces of a reply, build an outline from them, and jump back to the chat', async ({ page }) => {
+  test.skip(!elixir, 'Only the Elixir bridge keeps dog ears.');
+  await open(page);
+  const filler = Array.from({ length: 40 }, (_, i) => 'filler ' + i).join('\n\n');
+  await say(page, 'garden\n\nWater the tomatoes daily.\n\n- hoe\n- rake\n\n' + filler);
+  await expect(page.getByText('filler 39', { exact: true })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Dog-ear: Water the tomatoes daily.' }).tap();
+  await expect(page.getByRole('button', { name: 'Remove dog ear: Water the tomatoes daily.' })).toBeVisible();
+  await page.getByRole('button', { name: 'Dog-ear: - hoe - rake' }).tap();
+  await expect(page.getByRole('button', { name: 'Remove dog ear: - hoe - rake' })).toBeVisible();
+  // Tapping again takes it back.
+  await page.getByRole('button', { name: 'Dog-ear: filler 3', exact: true }).tap();
+  await page.getByRole('button', { name: 'Remove dog ear: filler 3', exact: true }).tap();
+  await expect(page.getByRole('button', { name: 'Dog-ear: filler 3', exact: true })).toBeVisible();
+
+  await page.getByLabel('Back to sessions').tap();
+  await page.getByLabel('Dog ears', { exact: true }).tap();
+  await expect(page.getByText('Water the tomatoes daily.', { exact: true })).toBeVisible();
+  await page.getByLabel('Add a heading').tap();
+  await page.getByLabel('Heading', { exact: true }).fill('Chores');
+  await page.getByLabel('Save heading').tap();
+  await expect(page.getByRole('heading', { name: 'Chores' })).toBeVisible();
+  await page.getByLabel('Move up: Water the tomatoes daily.').tap();
+  const copied = async () => {
+    await page.getByRole('button', { name: 'Copy all dog ears' }).tap();
+    return page.evaluate(() => navigator.clipboard.readText());
+  };
+  await expect.poll(copied, { intervals: [1800] }).toBe('## Chores\n\nWater the tomatoes daily.\n\n- hoe\n- rake');
+
+  await page.getByLabel('Remove: - hoe - rake').tap();
+  await page.getByLabel('Confirm removing: - hoe - rake').tap();
+  await expect(page.getByText('rake', { exact: true })).toHaveCount(0);
+
+  await page.getByLabel('Open in chat: Water the tomatoes daily.').tap();
+  await expect(page.getByLabel('Message Claude')).toBeVisible();
+  await expect(page.getByText('Water the tomatoes daily.', { exact: true })).toBeInViewport();
+  await expect(page.getByText('filler 39', { exact: true })).not.toBeInViewport();
+  await page.getByLabel('Back to dog ears').tap();
+  await expect(page.getByRole('heading', { name: 'Chores' })).toBeVisible();
+});
+
+test('code and text to copy have copy buttons, and web addresses are links', async ({ page }) => {
+  await open(page);
+  await say(page, 'this\n\n```sh\nnpm test\n```\n\n```copy\nDear Sam, the roof is done.\n```\n\nSee https://example.com/roof.');
+  await expect(page.getByRole('link', { name: 'https://example.com/roof', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Copy: npm test' }).tap();
+  await expect(page.getByText('copied ✓')).toBeVisible();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('npm test');
+  await page.getByRole('button', { name: 'Copy: Dear Sam' }).tap();
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('Dear Sam, the roof is done.');
+});

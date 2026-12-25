@@ -1,5 +1,6 @@
 // Small terminal-style pieces shared by every screen.
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import * as Clipboard from 'expo-clipboard';
 import { Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 import { colors as c, fonts as f, stateLook } from './theme';
 import type { SessionState } from './protocol';
@@ -69,6 +70,26 @@ export function KeyButton({ label, onPress, tone = 'plain', disabled, busy, acce
   );
 }
 
+// Copies text and says so for a moment.
+export function CopyButton({ text, name, label = 'copy', onCopy }: { text: string; name: string; label?: string; onCopy?: () => void }) {
+  const [note, setNote] = useState('');
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  async function copy() {
+    onCopy?.();
+    const ok = await Clipboard.setStringAsync(text).catch(() => false);
+    setNote(ok ? 'copied ✓' : 'couldn’t copy');
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => setNote(''), 1600);
+  }
+  return (
+    <Pressable accessibilityRole="button" accessibilityLabel={note || name} onPress={() => void copy()} hitSlop={10}
+      style={({ pressed }) => [s.copy, pressed && { backgroundColor: c.raised }]}>
+      <Text accessibilityLiveRegion="polite" style={[s.copyText, !!note && { color: c.green }]}>{note || label}</Text>
+    </Pressable>
+  );
+}
+
 export function Code({ children }: { children: string }) {
   return (
     <View style={s.code}>
@@ -90,6 +111,8 @@ const s = StyleSheet.create({
   keySmall: { minHeight: 38, minWidth: 64, paddingHorizontal: 12 },
   keyText: { fontFamily: f.strong, fontSize: 16, letterSpacing: 0.5 },
   keyTextSmall: { fontSize: 14 },
+  copy: { borderWidth: 1, borderColor: c.line, borderRadius: 5, paddingHorizontal: 9, paddingVertical: 4 },
+  copyText: { fontFamily: f.medium, fontSize: 12, lineHeight: 17, color: c.soft },
   code: { flexDirection: 'row', backgroundColor: c.frame, borderWidth: 1, borderColor: c.line, borderRadius: 6, padding: 12 },
   prompt: { fontFamily: f.strong, fontSize: 13, color: c.orange },
   codeText: { flex: 1, fontFamily: f.regular, fontSize: 13, lineHeight: 19, color: c.text },

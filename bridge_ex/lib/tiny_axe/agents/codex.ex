@@ -15,7 +15,7 @@ defmodule TinyAxe.Agents.Codex do
   Either way the final answer is the messages marked `final_answer`.
   """
   @behaviour TinyAxe.Agent
-  alias TinyAxe.Agents.Runner
+  alias TinyAxe.Agents.{Phone, Runner}
 
   def args(nil), do: ["exec", "--json", "--sandbox", "read-only", "--skip-git-repo-check", "-"]
   # A resumed thread keeps the sandbox it was started with.
@@ -25,7 +25,7 @@ defmodule TinyAxe.Agents.Codex do
   def run(prompt, cli, session, opts \\ %{})
 
   def run(prompt, cli, session, %{folder: folder}) when is_binary(folder) do
-    turn = %{prompt: prompt, cli: cli, folder: folder}
+    turn = %{prompt: Phone.first(prompt, cli), cli: cli, folder: folder}
 
     Runner.run(%{exe: Runner.find("codex"), args: ["app-server"], rpc: true, cd: folder,
       timeout: Runner.folder_timeout(), handle: &server(&1, &2, turn), finish: &finish/2,
@@ -34,7 +34,7 @@ defmodule TinyAxe.Agents.Codex do
   end
 
   def run(prompt, cli, session, _opts) do
-    Runner.run(%{exe: Runner.find("codex"), args: args(cli), input: prompt, handle: &handle/2, finish: &finish/2}, session)
+    Runner.run(%{exe: Runner.find("codex"), args: args(cli), input: Phone.first(prompt, cli), handle: &handle/2, finish: &finish/2}, session)
   end
 
   @doc "The thread settings in a project folder: asks before writing, with your own MCP servers and apps off."

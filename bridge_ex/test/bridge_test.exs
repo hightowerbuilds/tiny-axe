@@ -72,7 +72,7 @@ defmodule TinyAxe.BridgeTest do
       end)
 
     assert request(api, %{kind: "ping"}) ==
-             %{"kind" => "ready", "host" => "Test Mac", "features" => ["sessions", "providers", "background", "folders", "approvals", "history", "rename"]}
+             %{"kind" => "ready", "host" => "Test Mac", "features" => ["sessions", "providers", "background", "folders", "approvals", "history", "rename", "dogears"]}
 
     prompt = %{kind: "chat", text: "--hi\n🌲 & café"}
     first = request(api, prompt)
@@ -172,6 +172,49 @@ defmodule TinyAxe.BridgeTest do
     refute Map.has_key?(request(api, %{kind: "session", thread: thread}), "ended")
     # Reopened, it picks up the same conversation with the agent.
     assert request(api, %{kind: "chat", text: "More", thread: thread})["text"] == "Re: More (agent-conversation)"
+  end
+
+  test "dog ears keep a piece of a chat, in your order, under your headings" do
+    api = bridge(fn text, _, _ -> {:ok, "Re: " <> text, "c"} end)
+    thread = request(api, %{kind: "chat", text: "Plan the roof"})["thread"]
+    assert request(api, %{kind: "dogears"}) == %{"kind" => "dogears", "dogears" => []}
+
+    # Saved exactly as sent, so the phone can find the piece in the chat again.
+    request(api, %{kind: "dogear", thread: thread, text: "- one\n- two "})
+    request(api, %{kind: "dogear", thread: thread, text: "- one\n- two "})
+    request(api, %{kind: "dogear", thread: thread, text: "second"})
+    assert [%{"text" => "second", "id" => second}, %{"text" => "- one\n- two ", "id" => first} = clip] =
+             request(api, %{kind: "dogears"})["dogears"]
+    assert %{"kind" => "clip", "thread" => ^thread, "title" => "Plan the roof", "provider" => "claude"} = clip
+
+    [%{"id" => heading, "kind" => "heading", "text" => "To do"} | _] =
+      request(api, %{kind: "dogear-heading", text: " To  do "})["dogears"]
+
+    # One the phone didn't know about yet stays on top.
+    request(api, %{kind: "dogear", thread: thread, text: "new"})
+    ordered = request(api, %{kind: "order-dogears", ids: [heading, first, second, "gone", 7]})["dogears"]
+    assert Enum.map(ordered, & &1["text"]) == ["new", "To do", "- one\n- two ", "second"]
+
+    request(api, %{kind: "rename", thread: thread, title: "Roof"})
+    request(api, %{kind: "archive", thread: thread})
+    assert %{"title" => "Roof", "archived" => true} = List.last(request(api, %{kind: "dogears"})["dogears"])
+
+    # It outlives its session.
+    ctx = Bridge.ctx(api.name)
+    TinyAxe.Session.delete(TinyAxe.Sessions.find(ctx, thread))
+    kept = List.last(request(api, %{kind: "undogear", id: heading})["dogears"])
+    assert kept["text"] == "second" and kept["title"] == "Plan the roof"
+    refute Map.has_key?(kept, "thread")
+
+    assert request(api, %{kind: "dogear", thread: thread, text: "x"})["kind"] == "error"
+    assert request(api, %{kind: "dogear-heading", text: "  "})["kind"] == "error"
+  end
+
+  test "a piece too long to dog-ear is refused" do
+    api = bridge(fn _, _, _ -> {:ok, "ok", "c"} end)
+    thread = request(api, %{kind: "chat", text: "hi"})["thread"]
+    assert request(api, %{kind: "dogear", thread: thread, text: String.duplicate("a", 20_001)})["message"] =~ "too long"
+    assert request(api, %{kind: "dogear", thread: thread, text: "  "})["kind"] == "error"
   end
 
   test "a working session can't move to History" do
@@ -278,7 +321,8 @@ defmodule TinyAxe.BridgeTest do
   test "Claude launch is restricted and a crash does not expose its message" do
     assert TinyAxe.Agents.Claude.args(nil) ==
              ["-p", "--safe-mode", "--tools", "", "--strict-mcp-config", "--disable-slash-commands",
-              "--output-format", "stream-json", "--verbose", "--include-partial-messages"]
+              "--output-format", "stream-json", "--verbose", "--include-partial-messages",
+             "--append-system-prompt", TinyAxe.Agents.Phone.note()]
 
     assert TinyAxe.Agents.Claude.args("id") |> Enum.take(-2) == ["--resume", "id"]
     api = bridge(fn _, _, _ -> raise "private message" end)

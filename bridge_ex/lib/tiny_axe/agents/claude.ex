@@ -20,7 +20,8 @@ defmodule TinyAxe.Agents.Claude do
   # commands and fetching ask the phone first. Restricted mode only keeps Bash when it is named.
   @project_tools ~w(Bash Read Edit Write NotebookEdit Glob Grep WebSearch WebFetch)
 
-  @stream ["--disable-slash-commands", "--output-format", "stream-json", "--verbose", "--include-partial-messages"]
+  @stream ["--disable-slash-commands", "--output-format", "stream-json", "--verbose", "--include-partial-messages",
+           "--append-system-prompt", TinyAxe.Agents.Phone.note()]
 
   def args(cli, approvals \\ nil)
 

@@ -11,10 +11,12 @@ case "$*" in
 esac
 printf '%s\n' "{\"event\":\"init\",\"conversation_id\":\"$id\",\"init\":{\"cwd\":\"/tmp\",\"tools\":[],\"permission_mode\":\"request-review\"}}"
 case "$input" in
-  *'"content":"break"'*)
+  *'copy button'*'\n\nbreak"'*)
     printf '%s\n' "{\"event\":\"result\",\"result\":{\"conversation_id\":\"$id\",\"status\":\"ERROR\",\"response\":\"\",\"error\":\"conversation not found\"}}"
     exit 0 ;;
-  *'"event":"user"'*) case "$input" in *'"content":"--hi there"'*) ;; *) exit 1 ;; esac ;;
+  *'"event":"user"'*) case "$id:$input" in
+    # A new conversation starts with the note about the phone; a resumed one is only the prompt.
+    new-conv:*'copy button'*'\n\n--hi there"'*) ;; old-conv:*'"content":"--hi there"'*) ;; *) exit 1 ;; esac ;;
   *) exit 1 ;;
 esac
 printf '%s\n' '{"event":"step_update","step_update":{"step_index":0,"state":"DONE","step_type":"user_input"}}'

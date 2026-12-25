@@ -14,7 +14,7 @@ defmodule TinyAxe.Agents.Google do
   A resumed conversation replays its history first, which is skipped.
   """
   @behaviour TinyAxe.Agent
-  alias TinyAxe.Agents.Runner
+  alias TinyAxe.Agents.{Phone, Runner}
 
   def args(cli) do
     ["--input-format", "stream-json", "--output-format", "stream-json", "--disable-slash-commands", "--sandbox"] ++
@@ -27,7 +27,7 @@ defmodule TinyAxe.Agents.Google do
   def run(prompt, cli, session, opts \\ %{})
 
   def run(prompt, cli, session, %{folder: folder}) when is_binary(folder) do
-    turn = %{prompt: prompt, cli: cli, folder: folder}
+    turn = %{prompt: Phone.first(prompt, cli), cli: cli, folder: folder}
 
     Runner.run(%{exe: Runner.find("agy"), args: ["acp"], rpc: true, cd: folder, timeout: Runner.folder_timeout(),
       handle: &acp(&1, &2, turn), finish: &acp_finish/2,
@@ -37,7 +37,7 @@ defmodule TinyAxe.Agents.Google do
   end
 
   def run(prompt, cli, session, _opts) do
-    Runner.run(%{exe: Runner.find("agy"), args: args(cli), input: input(prompt), handle: &handle/2, finish: &finish/2},
+    Runner.run(%{exe: Runner.find("agy"), args: args(cli), input: input(Phone.first(prompt, cli)), handle: &handle/2, finish: &finish/2},
       session)
   end
 

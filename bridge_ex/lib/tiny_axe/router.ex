@@ -11,6 +11,7 @@ defmodule TinyAxe.Router do
 
   @max_body 160_000
   @legacy_wait 170_000
+  @max_dogear 20_000
 
   @impl true
   def init(name), do: name
@@ -58,7 +59,7 @@ defmodule TinyAxe.Router do
 
   defp dispatch(ctx, %{"kind" => "ping"}),
     do: %{kind: "ready", host: ctx.host,
-      features: ["sessions", "providers", "background", "folders", "approvals", "history", "rename"]}
+      features: ["sessions", "providers", "background", "folders", "approvals", "history", "rename", "dogears"]}
 
   defp dispatch(ctx, %{"kind" => "sessions"}),
     do: %{kind: "sessions", host: ctx.host, sessions: summaries(ctx, Sessions.list(ctx))}
@@ -89,6 +90,42 @@ defmodule TinyAxe.Router do
       {:error, message} -> error(message)
       _ -> error(Sessions.expired())
     end
+  end
+
+  # Dog ears. Every change answers with the whole list, so the phone never has to guess.
+  defp dispatch(ctx, %{"kind" => "dogears"}), do: dogears(ctx)
+
+  defp dispatch(ctx, %{"kind" => "dogear", "thread" => thread, "text" => text}) when is_binary(text) do
+    with true <- (String.trim(text) != "" and String.length(text) <= @max_dogear) or {:error, "That piece is too long to dog-ear."},
+         pid when is_pid(pid) <- Sessions.find(ctx, thread),
+         %{} = s <- safe(fn -> Session.info(pid) end),
+         :ok <- TinyAxe.Store.add_dogear(ctx.store, %{kind: "clip", text: text, session: s.id, title: s.title, provider: s.provider}) do
+      dogears(ctx)
+    else
+      {:error, message} -> error(message)
+      _ -> error(Sessions.expired())
+    end
+  end
+
+  defp dispatch(ctx, %{"kind" => "dogear-heading", "text" => text}) when is_binary(text) do
+    text = text |> String.split(~r/\s+/u, trim: true) |> Enum.join(" ")
+
+    with true <- (text != "" and String.length(text) <= 120) or {:error, "Give the heading 1 to 120 characters."},
+         :ok <- TinyAxe.Store.add_dogear(ctx.store, %{kind: "heading", text: text}) do
+      dogears(ctx)
+    else
+      {:error, message} -> error(message)
+    end
+  end
+
+  defp dispatch(ctx, %{"kind" => "undogear", "id" => id}) when is_binary(id) do
+    TinyAxe.Store.remove_dogear(ctx.store, id)
+    dogears(ctx)
+  end
+
+  defp dispatch(ctx, %{"kind" => "order-dogears", "ids" => ids}) when is_list(ids) do
+    TinyAxe.Store.order_dogears(ctx.store, ids)
+    dogears(ctx)
   end
 
   # The phone sees each folder's name and where it is, written from your home folder.
@@ -158,7 +195,7 @@ defmodule TinyAxe.Router do
     end
   end
 
-  defp dispatch(_ctx, %{"kind" => kind}) when kind in ~w(session stop approve archive restore rename),
+  defp dispatch(_ctx, %{"kind" => kind}) when kind in ~w(session stop approve archive restore rename dogear),
     do: error(Sessions.expired())
 
   defp dispatch(_ctx, _body), do: error("Update the Tiny Axe bridge on this computer.")
@@ -186,6 +223,11 @@ defmodule TinyAxe.Router do
       |> maybe(:folder, names[x[:folder]])
       |> maybe(:waiting, x[:waiting] || nil)
     end
+  end
+
+  defp dogears(ctx) do
+    list = for d <- TinyAxe.Store.dogears(ctx.store), do: Map.reject(d, fn {_, v} -> v in [nil, false] end)
+    %{kind: "dogears", dogears: list}
   end
 
   defp folder_names(ctx), do: Map.new(TinyAxe.Store.folders(ctx.store), &{&1.id, &1.name})

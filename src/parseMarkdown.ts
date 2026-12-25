@@ -21,39 +21,48 @@ const ROW = /^\s*\|.*\|\s*$/;
 const DIVIDER = /^\s*\|?(\s*:?-{2,}:?\s*\|)+\s*:?-*:?\s*\|?\s*$/;
 
 export function parseMarkdown(source: string): Block[] {
+  return readMarkdown(source).map(piece => piece.block);
+}
+
+// The same blocks, each with the Markdown it was written as, for dog-earing.
+export function readMarkdown(source: string): { block: Block; source: string }[] {
   const lines = source.replace(/\r\n?/g, '\n').split('\n');
-  const blocks: Block[] = [];
+  const pieces: { block: Block; source: string }[] = [];
   let para: string[] = [];
+  let paraFrom = 0;
   const flush = () => {
-    if (para.length) blocks.push({ kind: 'paragraph', spans: parseInline(para.join(' ')) });
+    if (para.length) pieces.push({ block: { kind: 'paragraph', spans: parseInline(para.join(' ')) },
+      source: lines.slice(paraFrom, paraFrom + para.length).join('\n') });
     para = [];
   };
 
   for (let i = 0; i < lines.length; i++) {
+    const from = i;
+    const add = (block: Block) => pieces.push({ block, source: lines.slice(from, i + 1).join('\n') });
     const line = lines[i]!;
     const fence = FENCE.exec(line);
     if (fence) {
       flush();
       const body: string[] = [];
       while (++i < lines.length && !lines[i]!.trimStart().startsWith(fence[1]!)) body.push(lines[i]!);
-      blocks.push({ kind: 'code', lang: fence[2] ?? '', text: body.join('\n') });
+      add({ kind: 'code', lang: fence[2] ?? '', text: body.join('\n') });
       continue;
     }
     if (!line.trim()) { flush(); continue; }
     const heading = HEADING.exec(line);
     if (heading) {
       flush();
-      blocks.push({ kind: 'heading', level: heading[1]!.length, spans: parseInline(heading[2]!) });
+      add({ kind: 'heading', level: heading[1]!.length, spans: parseInline(heading[2]!) });
       continue;
     }
-    if (RULE.test(line)) { flush(); blocks.push({ kind: 'rule' }); continue; }
+    if (RULE.test(line)) { flush(); add({ kind: 'rule' }); continue; }
     if (ROW.test(line) && i + 1 < lines.length && DIVIDER.test(lines[i + 1]!)) {
       flush();
       const head = cells(line);
       const rows: string[][] = [];
       i++;
       while (i + 1 < lines.length && ROW.test(lines[i + 1]!)) rows.push(cells(lines[++i]!));
-      blocks.push({ kind: 'table', head, rows });
+      add({ kind: 'table', head, rows });
       continue;
     }
     if (ITEM.test(line)) {
@@ -71,7 +80,7 @@ export function parseMarkdown(source: string): Block[] {
         i++;
       }
       i--;
-      blocks.push({ kind: 'list', items });
+      add({ kind: 'list', items });
       continue;
     }
     const quote = QUOTE.exec(line);
@@ -79,34 +88,52 @@ export function parseMarkdown(source: string): Block[] {
       flush();
       const body = [quote[1]!];
       while (i + 1 < lines.length && QUOTE.test(lines[i + 1]!)) body.push(QUOTE.exec(lines[++i]!)![1]!);
-      blocks.push({ kind: 'quote', spans: parseInline(body.join(' ')) });
+      add({ kind: 'quote', spans: parseInline(body.join(' ')) });
       continue;
     }
+    if (!para.length) paraFrom = i;
     para.push(line.trim());
   }
   flush();
-  return blocks;
+  return pieces;
 }
 
 function cells(line: string) {
   return line.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map(cell => cell.trim());
 }
 
-// Bold, italic, strikethrough, inline code and links. Nesting works, e.g. **bold _and italic_**.
-const INLINE = /(`+)([\s\S]+?)\1|\*\*([\s\S]+?)\*\*|__([\s\S]+?)__|~~([\s\S]+?)~~|\*(?!\s)([\s\S]+?)\*|(?<![\w])_(?!\s)([\s\S]+?)_(?![\w])|\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/;
+// Bold, italic, strikethrough, inline code and links, bare web addresses included. Nesting works, e.g. **bold _and italic_**.
+const INLINE = /(`+)([\s\S]+?)\1|\*\*([\s\S]+?)\*\*|__([\s\S]+?)__|~~([\s\S]+?)~~|\*(?!\s)([\s\S]+?)\*|(?<![\w])_(?!\s)([\s\S]+?)_(?![\w])|\[([^\]]+)\]\((https?:\/\/(?:[^\s()]|\([^\s()]*\))+)\)|<(https?:\/\/[^\s<>]+)>|(https?:\/\/[^\s<>`]+)/;
+
+// The end of a sentence isn't part of an address, and nor is a bracket it didn't open.
+function webAddress(found: string) {
+  let url = found;
+  for (;;) {
+    const last = url.at(-1)!;
+    const open = last === ')' ? '(' : last === ']' ? '[' : '';
+    if (open ? url.split(open).length < url.split(last).length : /[.,;:!?'"*_~|’”]/.test(last)) url = url.slice(0, -1);
+    else return url;
+  }
+}
 
 export function parseInline(text: string, style: Omit<Span, 'text'> = {}): Span[] {
   const spans: Span[] = [];
   let rest = text;
   while (rest) {
     const m = INLINE.exec(rest);
-    if (!m) { spans.push({ ...style, text: rest }); break; }
+    // An address inside a link's own text stays part of that link.
+    if (!m || (style.href && (m[10] ?? m[11]))) { spans.push({ ...style, text: rest }); break; }
     if (m.index) spans.push({ ...style, text: rest.slice(0, m.index) });
     if (m[1]) spans.push({ ...style, code: true, text: m[2]!.trim() || m[2]! });
     else if (m[3] ?? m[4]) spans.push(...parseInline((m[3] ?? m[4])!, { ...style, bold: true }));
     else if (m[5]) spans.push(...parseInline(m[5], { ...style, strike: true }));
     else if (m[6] ?? m[7]) spans.push(...parseInline((m[6] ?? m[7])!, { ...style, italic: true }));
-    else spans.push(...parseInline(m[8]!, { ...style, href: m[9]! }));
+    else if (m[8]) spans.push(...parseInline(m[8], { ...style, href: m[9]! }));
+    else {
+      const url = m[10] ?? webAddress(m[11]!);
+      spans.push({ ...style, text: url, href: url });
+      if (m[11]) { rest = rest.slice(m.index + url.length); continue; }
+    }
     rest = rest.slice(m.index + m[0].length);
   }
   return spans;

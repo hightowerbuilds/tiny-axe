@@ -28,6 +28,20 @@ defmodule TinyAxe.Store do
   def audit(store, entry), do: GenServer.call(store, {:audit, entry})
   def audit_log(store, session), do: GenServer.call(store, {:audit_log, session})
 
+  @max_dogears 500
+
+  @doc """
+  Dog ears: pieces of chats saved from the phone, and the headings that group them into an
+  outline, in the order you gave them. Each keeps its own text, so it outlives its session;
+  `thread` is set while that session still exists.
+  """
+  def dogears(store), do: GenServer.call(store, :dogears)
+  @doc "Adds one at the top. Returns `:ok` (also when it is already there) or `{:error, message}`."
+  def add_dogear(store, dogear), do: GenServer.call(store, {:add_dogear, dogear})
+  def remove_dogear(store, id), do: GenServer.call(store, {:remove_dogear, id})
+  @doc "Puts them in the order of `ids`. Any not named (saved in the meantime) stay on top."
+  def order_dogears(store, ids), do: GenServer.call(store, {:order_dogears, ids})
+
   @impl true
   def init(path) do
     if path != ":memory:", do: File.mkdir_p!(Path.dirname(path))
@@ -49,6 +63,9 @@ defmodule TinyAxe.Store do
       CREATE TABLE IF NOT EXISTS audit (
         at INTEGER NOT NULL, session TEXT NOT NULL, folder TEXT, tool TEXT NOT NULL,
         summary TEXT NOT NULL, allowed INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS dogears (
+        id TEXT PRIMARY KEY, kind TEXT NOT NULL, text TEXT NOT NULL, session TEXT, title TEXT,
+        provider TEXT, created INTEGER NOT NULL, pos INTEGER NOT NULL);
       """)
 
     # Databases from before agent access have no folder column yet.
@@ -153,6 +170,51 @@ defmodule TinyAxe.Store do
 
     {:reply, Enum.map(rows, fn [tool, summary, allowed, auto] ->
       %{tool: tool, summary: summary, allowed: allowed == 1, auto: auto == 1} end), db}
+  end
+
+  # A session's current name wins over the one saved with the dog ear.
+  def handle_call(:dogears, _from, db) do
+    rows = all(db, """
+    SELECT d.id, d.kind, d.text, s.id, COALESCE(s.title, d.title), d.provider, d.created, s.archived
+    FROM dogears d LEFT JOIN sessions s ON s.id = d.session ORDER BY d.pos, d.rowid
+    """, [])
+
+    {:reply, Enum.map(rows, fn [id, kind, text, thread, title, provider, created, archived] ->
+      %{id: id, kind: kind, text: text, thread: thread, title: title, provider: provider, created: created,
+        archived: archived != nil} end), db}
+  end
+
+  def handle_call({:add_dogear, d}, _from, db) do
+    [[count, top]] = all(db, "SELECT COUNT(*), COALESCE(MIN(pos), 0) FROM dogears", [])
+    same = all(db, "SELECT id FROM dogears WHERE kind = 'clip' AND session = ?1 AND text = ?2", [d[:session], d.text])
+
+    cond do
+      same != [] ->
+        {:reply, :ok, db}
+
+      count >= @max_dogears ->
+        {:reply, {:error, "You have #{@max_dogears} dog ears. Remove some first."}, db}
+
+      true ->
+        run(db, "INSERT INTO dogears (id, kind, text, session, title, provider, created, pos) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+          [Base.encode16(:crypto.strong_rand_bytes(8), case: :lower), d.kind, d.text, d[:session], d[:title], d[:provider],
+           System.system_time(:millisecond), top - 1])
+        {:reply, :ok, db}
+    end
+  end
+
+  def handle_call({:remove_dogear, id}, _from, db) do
+    run(db, "DELETE FROM dogears WHERE id = ?1", [id])
+    {:reply, :ok, db}
+  end
+
+  def handle_call({:order_dogears, ids}, _from, db) do
+    saved = db |> all("SELECT id FROM dogears ORDER BY pos, rowid", []) |> Enum.map(&hd/1)
+    named = ids |> Enum.uniq() |> Enum.filter(&(&1 in saved))
+    :ok = Sqlite3.execute(db, "BEGIN")
+    for {id, n} <- Enum.with_index((saved -- named) ++ named), do: run(db, "UPDATE dogears SET pos = ?2 WHERE id = ?1", [id, n])
+    :ok = Sqlite3.execute(db, "COMMIT")
+    {:reply, :ok, db}
   end
 
   defp add_column(db, table, column, type) do
