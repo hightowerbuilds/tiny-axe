@@ -159,6 +159,21 @@ defmodule TinyAxe.TUITest do
     assert {%{notice: nil}, []} = click(%{m | notice: "Copied"}, "Copied")
   end
 
+  test "starting at login is a switch, shown only where it works" do
+    refute screen(up()) =~ "login"
+    m = %{up() | login: false}
+    assert {^m, [{:login, true}]} = click(m, "start at login: off")
+    {on, []} = Model.news(m, {:login, true})
+    assert on.notice =~ "starts when you log in"
+    assert {_, [{:login, false}]} = click(%{on | notice: nil}, "start at login: on", 44, 20)
+    assert {%{login: false, notice: "No"}, []} = Model.news(m, {:login, {:error, "No"}})
+
+    # macOS runs Elixir directly, with the PATH agents are found on and never the pairing code.
+    plist = TinyAxe.Login.plist()
+    assert plist =~ "<string>#{System.find_executable("elixir")}</string>" and plist =~ "<key>PATH</key>"
+    refute plist =~ "bridge-key"
+  end
+
   test "clicking folders and agents: the row picks, its switch or command acts" do
     folder = &%{"id" => &1, "name" => &1, "path" => "~/" <> &1, "ask" => &2}
     m = %{up(:folders) | folders: [folder.("app", true), folder.("web", false)]}

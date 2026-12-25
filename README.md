@@ -119,8 +119,10 @@ One window oversees the whole computer: every session in every folder. Run `tiny
 somewhere else and it doesn't open a second one; it hands that folder to the open window and says
 which window that is. `tiny-axe-tui --here` moves it to the window you are in.
 
-Quitting leaves the bridge running, so phones stay connected; after the computer restarts, open
-Tiny Axe once to start it again. Prompting happens only on the phone.
+Quitting leaves the bridge running, so phones stay connected. After the computer restarts, open
+Tiny Axe once to start it again, or press `l` once to have it start whenever you log in (on a Mac).
+If your network gives the computer a new address, scan its code again.
+Prompting happens only on the phone.
 
 On the first run, open the phone app and tap **scan code** (or press `c` and tap **paste code**). That signs
 the phone in to this computer for good: the bridge saves its key in

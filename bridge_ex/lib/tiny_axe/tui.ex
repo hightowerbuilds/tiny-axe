@@ -13,7 +13,7 @@ defmodule TinyAxe.TUI do
   Only one window is open per computer. The launcher sees to that, and leaves a note in
   `~/.tiny-axe/app-note` when it is run again somewhere else.
   """
-  alias TinyAxe.{Client, Daemon}
+  alias TinyAxe.{Client, Daemon, Login}
   alias TinyAxe.TUI.{Model, Text, View}
 
   import Bitwise
@@ -44,8 +44,9 @@ defmodule TinyAxe.TUI do
     me = self()
     spawn_link(fn -> read_keys(me) end)
     connect()
+    Login.refresh()
     :timer.send_interval(@tick, :tick)
-    loop(%{model: Model.new(tab: tab, folder: folder()), shown: [], size: nil, asking: MapSet.new(), esc: "",
+    loop(%{model: Model.new(tab: tab, folder: folder(), login: if(Login.available?(), do: Login.on?())), shown: [], size: nil, asking: MapSet.new(), esc: "",
       pointer: nil, asked_at: 0})
   end
 
@@ -128,6 +129,7 @@ defmodule TinyAxe.TUI do
   defp carry_out_one(:new_code, s), do: manage(s, fn b -> with :ok <- stop(b), do: Daemon.start(["--new-code"]) end)
   defp carry_out_one(:stop, s), do: manage(s, fn b -> with :ok <- stop(b), do: :stopped end)
   defp carry_out_one({:mouse, on}, s), do: (IO.write(if(on, do: @mouse_on, else: @mouse_off)); %{s | pointer: nil})
+  defp carry_out_one({:login, on}, s), do: hear(s, {:login, with(:ok <- Login.turn(on), do: on)})
   defp carry_out_one({:copy, text}, s), do: (copy(text); s)
   defp carry_out_one({:run, command}, _s), do: (File.write!(System.fetch_env!("TINY_AXE_RUN"), command); leave(@run_code))
   defp carry_out_one(:quit, _s), do: leave(0)

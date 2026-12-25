@@ -79,7 +79,8 @@ defmodule TinyAxe.TUI.View do
         %{tab: :folders} -> [{"enter", "open", :enter}, {"←", "up", :left}, {"s", "start here", "s"}, {"f", "add, full access", "f"}, {"o", "add, ask first", "o"}, {"esc", "cancel", :esc}]
       end
 
-    manage = if m.place, do: [], else: [{"r", "restart", "r"}] ++ if(m.bridge, do: [{"x", "stop", "x"}], else: [])
+    manage = if m.place, do: [], else: [{"r", "restart", "r"}] ++ if(m.bridge, do: [{"x", "stop", "x"}], else: []) ++
+      if(m.login == nil, do: [], else: [{"l", "start at login: #{if m.login, do: "on", else: "off"}", "l"}])
     mouse = {"m", if(m.mouse, do: "mouse off", else: "mouse on"), "m"}
 
     Enum.reduce(own ++ manage ++ [mouse, {"q", "quit", "q"}], [[]], fn b, [line | done] ->

@@ -5,7 +5,8 @@ defmodule TinyAxe.TUI.Model do
 
   `{:ask, tag, body}` sends the bridge a request, `:start`, `:stop`, `:restart` and `:new_code`
   manage it, `{:copy, text}` fills the clipboard, `{:run, command}` leaves the screen to run a
-  command in the terminal, `{:mouse, on}` turns the mouse on or off, and `:quit` ends the app. The bridge keeps running after that.
+  command in the terminal, `{:mouse, on}` turns the mouse on or off, `{:login, on}`
+  whether the bridge starts at login, and `:quit` ends the app. The bridge keeps running after that.
 
   There is deliberately no way to prompt an agent here: that happens on the phone.
   """
@@ -30,7 +31,9 @@ defmodule TinyAxe.TUI.Model do
       sessions: [], session: nil, audit: [], phones: [], providers: nil, folders: nil, place: nil,
       at: %{activity: 0, agents: 0, folders: 0, place: 0}, watching: nil, confirm: nil, notice: nil, spin: 0,
       # reply: the first line of the reply in view, or nil to follow its end.
-      scroll: %{reply: nil, audit: 0}, mouse: true}
+      scroll: %{reply: nil, audit: 0}, mouse: true,
+      # Whether the bridge starts at login, or nil where that isn't offered.
+      login: opts[:login]}
   end
 
   @doc "The session shown in full, by id: the one picked, or the first."
@@ -84,6 +87,7 @@ defmodule TinyAxe.TUI.Model do
     {%{m | mouse: not m.mouse, notice: say}, [{:mouse, not m.mouse}]}
   end
 
+  defp pressed(%{login: on} = m, "l") when is_boolean(on), do: {m, [{:login, not on}]}
   defp pressed(m, "r"), do: ask_first(m, "Restart the bridge? Agents that are working will stop.", :restart)
 
   defp pressed(m, "x") do
@@ -229,6 +233,10 @@ defmodule TinyAxe.TUI.Model do
     how = if folder["ask"] == false, do: "Agents have full access from #{folder["name"]}.", else: "Agents ask first in #{folder["name"]}."
     {%{m | place: nil, notice: how}, [{:ask, :folders, %{kind: "folders"}}]}
   end
+
+  def news(m, {:login, true}), do: {%{m | login: true, notice: "The bridge now starts when you log in to this Mac."}, []}
+  def news(m, {:login, false}), do: {%{m | login: false, notice: "The bridge no longer starts at login. The one running now stays on."}, []}
+  def news(m, {:login, {:error, message}}), do: {%{m | notice: message}, []}
 
   def news(m, {:reply, _tag, {:error, message}}), do: {%{m | notice: message}, []}
   def news(m, _), do: {m, []}

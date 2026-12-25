@@ -76,7 +76,11 @@ found one running.
 - **`TinyAxe.Daemon`** starts the bridge with `nohup`, so it outlives the app and its terminal.
   A running bridge writes its process id and address to `~/.tiny-axe/bridge.json`; its output
   goes to `bridge.log`, which never holds the code. Starting one ends any that no longer answers,
-  such as after a change of network. It does not start at login yet.
+  such as after a change of network.
+- **`TinyAxe.Login`** starts it at login on a Mac, when turned on in the app: a file in
+  `~/Library/LaunchAgents` runs Elixir, which waits for a network, starts the same background
+  bridge and ends. It runs Elixir and not a script because macOS keeps scripts started at login
+  out of the Desktop and Documents folders. Problems go to `~/.tiny-axe/login.log`.
 - **`TinyAxe.TUI`** is the loop. `TUI.Model` turns keys and news into a new model and a list of
   things to do, and `TUI.View` turns the model into lines; both are pure, so the tests press keys
   and read screens without a terminal. No libraries. Each piece of a line carries what a click or
