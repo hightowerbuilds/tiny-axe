@@ -365,7 +365,7 @@ test('dog-ear pieces of a reply, build an outline from them, and jump back to th
   await expect(page.getByRole('button', { name: 'Dog-ear: filler 3', exact: true })).toBeVisible();
 
 
-  // The axe at the top counts this chat's dog ears and opens them.
+  // The axe beside the message box counts this chat's dog ears and opens them.
   await page.getByRole('button', { name: '2 dog ears from this chat' }).tap();
   await expect(page.getByLabel(/^Open in chat: Water the tomatoes daily\., from garden/)).toBeVisible();
   await expect(page.getByLabel(/^Move up/)).toHaveCount(0);

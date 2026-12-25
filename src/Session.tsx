@@ -281,6 +281,15 @@ export default function Session({ ask, session, haptics, onBack, onClosed, onDog
     }
   }
 
+  // Counts this chat's dog ears and opens them.
+  const ears = dogears && !!thread.current && <Pressable accessibilityRole="button" hitSlop={8}
+    accessibilityLabel={`${saved.size} dog ${saved.size === 1 ? 'ear' : 'ears'} from this chat`}
+    onPress={() => { feedback('tick'); Keyboard.dismiss(); onDogEars(thread.current!, title); }}
+    style={({ pressed }) => [s.ears, pressed && { backgroundColor: c.raised }]}>
+    <Axe on={saved.size > 0} />
+    <Text style={[s.earCount, saved.size > 0 && { color: c.text }]}>{saved.size}</Text>
+  </Pressable>;
+
   return (
     <KeyboardAvoidingView style={s.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       keyboardVerticalOffset={-insets.bottom}>
@@ -294,13 +303,6 @@ export default function Session({ ask, session, haptics, onBack, onClosed, onDog
           <Text numberOfLines={1} style={[s.agent, { color: providerColor[session.provider] }]}>
             ● {agent.toLowerCase()}{folder.current ? <Text style={{ color: c.soft }}> · {folder.current}</Text> : null}
           </Text>
-          {dogears && !!thread.current && <Pressable accessibilityRole="button" hitSlop={8}
-            accessibilityLabel={`${saved.size} dog ${saved.size === 1 ? 'ear' : 'ears'} from this chat`}
-            onPress={() => { feedback('tick'); Keyboard.dismiss(); onDogEars(thread.current!, title); }}
-            style={({ pressed }) => [s.ears, pressed && { backgroundColor: c.raised }]}>
-            <Axe on={saved.size > 0} />
-            <Text style={[s.earCount, saved.size > 0 && { color: c.text }]}>{saved.size}</Text>
-          </Pressable>}
         </View>
         <View style={s.bar}>
           {state && <StateGlyph state={state} />}
@@ -370,11 +372,13 @@ export default function Session({ ask, session, haptics, onBack, onClosed, onDog
         </Pressable>
       </View>}
       {archived ? <View style={s.closed}>
+        {ears}
         <Text style={[s.sub, s.flex]}>In history. Reopen it to keep going where it left off.</Text>
         <KeyButton label="reopen" tone="accent" accessibilityLabel="Reopen session" busy={moving}
           onTouch={() => feedback('press')} onPress={() => void reopen()} />
       </View>
-      : <View style={[s.composer, writing && s.open]}>
+      : <View style={[s.composer, writing && s.open, !writing && !!ears && { paddingLeft: 6 }]}>
+        {!writing && ears}
         <TextInput testID="draft" value={draft} onChangeText={text => { setDraft(text); if (error) setError(''); }}
           ref={input} onFocus={() => slide(true)}
           // Wait a beat, so a tap on Send lands before the box moves back down.
@@ -425,7 +429,7 @@ const s = StyleSheet.create({  flex: { flex: 1 },
   back: { paddingVertical: 4, marginRight: 'auto' },
   backText: { fontFamily: f.medium, fontSize: 13, color: c.muted },
   agent: { flexShrink: 1, fontFamily: f.medium, fontSize: 13 },
-  ears: { flexDirection: 'row', alignItems: 'center', gap: 7, minHeight: 30, paddingHorizontal: 9, borderWidth: 1, borderColor: c.line, borderRadius: 6 },
+  ears: { flexDirection: 'row', alignItems: 'center', gap: 7, minHeight: 38, paddingHorizontal: 10, borderWidth: 1, borderColor: c.line, borderRadius: 6 },
   earCount: { fontFamily: f.strong, fontSize: 13, color: c.muted },
   title: { flex: 1, fontFamily: f.strong, fontSize: 15, color: c.text },
   rename: { borderBottomWidth: 1, borderBottomColor: c.orange, paddingVertical: 2 },

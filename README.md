@@ -15,7 +15,7 @@ which agents are signed in on each.
 **Dog ears.** Tap the small axe beside any part of a reply to save it, and tap it again to take
 it back. The **dog ears** tab lists what you saved on that computer: add headings and move
 pieces under them to build an outline, copy one piece or the whole outline, or open the chat at
-that piece. The axe at the top of a chat counts its dog ears and opens just those. Code and text meant for copying have a **copy** button, and links open in Chrome
+that piece. The axe beside a chat's message box counts its dog ears and opens just those. Code and text meant for copying have a **copy** button, and links open in Chrome
 (or your default browser if Chrome isn't installed).
 
 ## Develop with hot reload
