@@ -3,8 +3,29 @@ import nacl from 'tweetnacl';
 export const MAX_PROMPT = 12000;
 export const SKEW_MS = 90_000;
 export type Pair = { address: string; key: string };
-export type Request = { kind: 'ping' } | { kind: 'chat'; text: string; thread?: string };
-export type Reply = { kind: 'ready'; host: string } | { kind: 'answer'; text: string; thread: string } | { kind: 'error'; message: string };
+export type ProviderId = 'claude' | 'codex' | 'gemini';
+export const PROVIDERS: { id: ProviderId; name: string }[] = [
+  { id: 'claude', name: 'Claude' }, { id: 'codex', name: 'Codex' }, { id: 'gemini', name: 'Gemini' },
+];
+export type Turn = { prompt: string; answer: string };
+// What the builder knows about each agent CLI. It never reads or forwards their tokens.
+export type ProviderStatus = {
+  id: ProviderId; installed: boolean; signedIn: boolean; chat: boolean; detail: string;
+};
+export type SessionInfo = { id: string; title: string; provider: ProviderId; updated: number; turns: number };
+export type Request =
+  | { kind: 'ping' }
+  | { kind: 'chat'; text: string; thread?: string; provider?: ProviderId }
+  | { kind: 'sessions' }
+  | { kind: 'session'; thread: string }
+  | { kind: 'providers' };
+export type Reply =
+  | { kind: 'ready'; host: string; features?: string[] }
+  | { kind: 'answer'; text: string; thread: string }
+  | { kind: 'sessions'; host: string; sessions: SessionInfo[] }
+  | { kind: 'session'; thread: string; provider: ProviderId; turns: Turn[] }
+  | { kind: 'providers'; providers: ProviderStatus[] }
+  | { kind: 'error'; message: string };
 
 export function localAddress(host: string) {
   const octets = host.split('.');

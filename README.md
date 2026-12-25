@@ -2,10 +2,23 @@
 
 <img src="assets/icon.png" width="104" alt="Tiny Axe with an orange blade and green handle on brushed silver" />
 
-Tiny Axe is an Expo SDK 58 and React Native iPhone app. Dictate a draft,
-review it, then send it to Claude Code on your Mac. The app starts in
-Demo with simulated replies until you pair a Mac. An unpaired app can run
-without Claude, Rex or a bridge.
+Tiny Axe is an Expo SDK 58 and React Native iPhone app for running coding
+agents from your phone. The Sessions tab lists your sessions on a paired
+builder and starts new ones with Claude, Codex or Gemini. Dictate a draft,
+review it, then send it. The Settings tab pairs a builder and shows which
+agents are signed in there. The app starts in Demo with simulated replies
+until you pair a builder. An unpaired app can run without Claude, Rex or a
+bridge.
+
+## Develop with hot reload
+
+`npm run dev` starts Metro for Expo Go. Every save reloads the app on the
+phone in about a second, and it costs no EAS builds. Open Expo Go signed in to
+the same Expo account and pick the Tiny Axe server under **Development
+servers**, or scan the QR code. Use `npm run dev:tunnel` when the phone isn't on
+the Mac's Wi-Fi. Expo Go uses the Whisper recognizer instead of Apple speech
+recognition and shows the Expo Go icon. Everything else, including pairing,
+matches the installed app.
 
 ## Preview from an iPhone
 
@@ -43,8 +56,8 @@ the app only. It does not forward the Claude bridge.
 | Send | Tap Send after reviewing the draft. An empty message cannot be sent. |
 | Joystick | Drag the orange knob left to select Undo or right to select Send. Release and tap the center to confirm. Return to center before releasing to cancel. |
 | Scroll | Flick the knob vertically or swipe through the conversation. |
-| Feedback | Tap Demo or Mac to change haptics for this session. |
-| New chat | Tap the pencil after a reply and confirm. The unsent draft stays on screen. |
+| Sessions | Tap **New session**, choose an agent, then talk. Tap the back arrow to return. Your sessions stay listed, newest first. Pull down to refresh. |
+| Settings | Pair a builder, check which agents are signed in there, copy the command to sign in to one, and turn haptics on or off. |
 
 Tiny Axe has no keyboard or editable text fields. Pairing reads the clipboard
 only when you tap **Paste code instead**.

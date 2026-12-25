@@ -25,8 +25,11 @@ test.use({
 
 async function open(page: Page) {
   await page.goto('/');
-  await expect(page.getByText('What’s on your mind?')).toBeVisible({ timeout: 60000 });
+  await expect(page.getByText('No sessions yet')).toBeVisible({ timeout: 60000 });
   await expect(page.locator('input, textarea, [contenteditable=true]')).toHaveCount(0);
+  await page.getByRole('button', { name: 'New session' }).tap();
+  await page.getByRole('button', { name: 'Claude', exact: true }).tap();
+  await expect(page.getByText('What’s on your mind?')).toBeVisible();
 }
 
 async function record(page: Page, duration = 400) {
@@ -79,9 +82,12 @@ test.describe('voice controls', () => {
     await expect(draft).toHaveText('Take 3.');
     await send.tap();
     await expect(page.getByText(/Message 2 received locally/)).toBeVisible();
-    await page.getByLabel('New chat').tap();
-    await page.getByText('Clear', { exact: true }).tap();
-    await expect(page.getByText('What’s on your mind?')).toBeVisible();
+    await page.getByLabel('Back to sessions').tap();
+    const card = page.getByRole('button', { name: /^Take 1\., Claude/ });
+    await expect(card).toContainText('2 messages');
+    await card.tap();
+    await expect(page.getByText(/I got your message/)).toBeVisible();
+    await expect(page.getByText(/Message 2 received locally/)).toBeVisible();
   });
 
   test('a flick selects, a return cancels and only a second tap confirms', async ({ page }) => {
@@ -133,10 +139,15 @@ test.describe('voice controls', () => {
     await expect(page.getByLabel('Talk', { exact: true })).toBeVisible();
     await page.getByLabel('Clear draft').tap();
     await expect(page.getByLabel('Undo', { exact: true })).toBeDisabled();
+    await page.getByLabel('Back to sessions').tap();
     await page.getByLabel('Settings', { exact: true }).tap();
-    await expect(page.getByText('Pair a Mac')).toBeVisible();
+    await expect(page.getByText('Pair a builder', { exact: true })).toBeVisible();
+    await expect(page.getByText('Pair a builder to see its agents.', { exact: false })).toBeVisible();
     await expect(page.getByRole('textbox')).toHaveCount(0);
-    await page.getByLabel('Close settings').tap();
+    await page.getByLabel('Sessions', { exact: true }).tap();
+    await page.getByRole('button', { name: 'New session' }).tap();
+    await page.getByRole('button', { name: 'Codex', exact: true }).tap();
+    await expect(page.getByText('Tap the mic to talk to Codex.', { exact: false })).toBeVisible();
     await expect(page.getByText('Slide to select', { exact: false })).toBeInViewport();
   });
 });

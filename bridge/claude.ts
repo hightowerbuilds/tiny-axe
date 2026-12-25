@@ -1,7 +1,5 @@
 import { spawn } from 'node:child_process';
-import { existsSync } from 'node:fs';
-import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { claudeExecutable } from './providers.ts';
 
 export type Respond = (text: string, session: string | undefined, signal: AbortSignal) =>
   Promise<{ text: string; session: string }>;
@@ -12,8 +10,7 @@ export function claudeArgs(session?: string) {
 }
 
 export function claude(directory: string): Respond {
-  const local = join(homedir(), '.local/bin/claude');
-  const executable = existsSync(local) ? local : 'claude';
+  const executable = claudeExecutable();
   return (prompt, session, signal) => new Promise((resolve, reject) => {
     const child = spawn(executable, claudeArgs(session), {
       cwd: directory, stdio: ['pipe', 'pipe', 'ignore'], signal, timeout: 165000,

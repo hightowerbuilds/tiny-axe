@@ -13,6 +13,8 @@
     "preweb": "npm run prepare:voice",
     "pretest:ui": "npm run prepare:voice",
     "start": "expo start --go",
+    "dev": "npm start",
+    "dev:tunnel": "npm start -- --tunnel",
     "ios": "expo run:ios --device",
     "ios:preview": "npx --yes eas-cli@latest build --platform ios --profile preview",
     "ios:update": "npx --yes eas-cli@latest update --channel preview --environment preview --platform ios --auto",

@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import QRCode from 'qrcode';
 import { localAddress } from '../src/protocol.ts';
 import { claude } from './claude.ts';
+import { checkProviders } from './providers.ts';
 import { createBridge } from './server.ts';
 
 const interfaces = networkInterfaces();
@@ -19,7 +20,7 @@ if (!ip || !localAddress(ip)) {
 const port = Number(process.env.TINY_AXE_PORT || 8787);
 const key = randomBytes(32).toString('hex');
 const cwd = mkdtempSync(join(tmpdir(), 'tiny-axe-'));
-const server = createBridge(key, hostname().replace(/\.local$/, ''), claude(cwd));
+const server = createBridge(key, hostname().replace(/\.local$/, ''), { claude: claude(cwd) }, checkProviders());
 server.on('error', error => {
   console.error(error.message);
   process.exitCode = 1;
