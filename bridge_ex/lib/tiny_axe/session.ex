@@ -12,6 +12,7 @@ defmodule TinyAxe.Session do
 
   @failed "The agent could not answer. Check it on this computer before retrying."
   @interrupted "The bridge stopped while this agent was working. Send your message again."
+  @unsaved "The agent finished, but its answer couldn’t be saved on this computer. Check its work before sending this again."
   @max_turns 200
 
   def failed, do: @failed
@@ -21,15 +22,18 @@ defmodule TinyAxe.Session do
   def via(ctx, id), do: {:via, Registry, {ctx.registry, id}}
 
   def info(pid), do: GenServer.call(pid, :info)
+  @doc "Shows a session and counts as having looked at it, for phones too old to say so with `seen`."
   def view(pid), do: GenServer.call(pid, :view)
-  @doc "The same as `view`, without counting as someone having looked: the computer's own screen uses it."
+  @doc "The same as `view`, changing nothing, so asking twice is safe."
   def peek(pid), do: GenServer.call(pid, :peek)
+  @doc "Someone saw how the session ended at `updated`. Anything newer than that stays unseen."
+  def seen(pid, updated), do: GenServer.call(pid, {:seen, updated})
   def start_job(pid, text, waiter, folder \\ nil), do: GenServer.call(pid, {:start, text, waiter, folder})
   @doc "Answers the agent's waiting tool call. Returns `:ok` or `{:error, message}`."
   def answer(pid, call, allow), do: GenServer.call(pid, {:answer, call, allow})
   def stop_job(pid), do: GenServer.call(pid, :stop)
   def delete(pid), do: GenServer.call(pid, :delete)
-  @doc "Moves the session to History, or back. Returns `:ok` or `{:error, message}`."
+  @doc "Moves the session to History, or back. Go through `Sessions.move`, which keeps both within their limits."
   def archive(pid), do: GenServer.call(pid, :archive)
   def restore(pid), do: GenServer.call(pid, :restore)
   def rename(pid, title), do: GenServer.call(pid, {:rename, title})
@@ -51,7 +55,7 @@ defmodule TinyAxe.Session do
         # agent. Say so plainly instead of showing it working forever.
         session =
           if session.state == "working",
-            do: %{session | state: "failed", pending: nil, error: @interrupted},
+            do: %{session | state: "failed", pending: nil, unsent: session.pending, error: @interrupted},
             else: session
 
         s = %{ctx: ctx, session: session, job: nil}
@@ -64,21 +68,18 @@ defmodule TinyAxe.Session do
   @impl true
   def handle_call(:info, _from, s), do: {:reply, s.session, s}
 
-  # Looking at a finished session is what clears it from "done" and "needs you".
   # The reply written so far rides along while the agent works. It is kept in memory only:
   # the saved turn is the finished answer.
   def handle_call(:view, _from, s) do
     shown = shown(s)
 
-    s =
-      if shown.state in ["done", "failed"],
-        do: change(s, %{state: "idle", error: nil}),
-        else: s
-
-    {:reply, shown, s}
+    {:reply, shown, looked(s)}
   end
 
   def handle_call(:peek, _from, s), do: {:reply, shown(s), s}
+
+  def handle_call({:seen, updated}, _from, s),
+    do: {:reply, :ok, if(s.session.updated == updated, do: looked(s), else: s)}
 
   def handle_call({:start, _text, _waiter, _folder}, _from, %{job: job} = s) when job != nil,
     do: {:reply, {:error, "This session is still working."}, s}
@@ -90,8 +91,8 @@ defmodule TinyAxe.Session do
     cli = s.session.cli
     opts = %{folder: folder, full: folder != nil and full_access?(s)}
     task = Task.Supervisor.async_nolink(tasks, fn -> TinyAxe.Agent.run(agent, text, cli, me, opts) end)
-    s = %{s | job: %{task: task, os_pid: nil, text: text, waiter: waiter, partial: nil, folder: folder, approvals: [], steps: []}}
-    {:reply, :ok, change(s, %{state: "working", pending: text, error: nil, updated: now()})}
+    s = %{s | job: %{task: task, os_pid: nil, text: text, waiter: waiter, partial: nil, writing: nil, folder: folder, approvals: [], steps: []}}
+    {:reply, :ok, change(s, %{state: "working", pending: text, unsent: nil, error: nil, updated: now()})}
   end
 
   def handle_call({:answer, call, allow}, _from, s) do
@@ -142,8 +143,12 @@ defmodule TinyAxe.Session do
   def handle_info({:agent_os_pid, pid, os_pid}, %{job: %{task: %{pid: pid}} = job} = s),
     do: {:noreply, %{s | job: %{job | os_pid: os_pid}}}
 
-  def handle_info({:agent_partial, pid, text}, %{job: %{task: %{pid: pid}} = job} = s) when is_binary(text),
-    do: {:noreply, %{s | job: %{job | partial: text}}}
+  def handle_info({:agent_partial, pid, text}, %{job: %{task: %{pid: pid}} = job} = s) when is_binary(text) do
+    # Phones fetch only what was added since they last asked. A reply that starts over gets a new
+    # name, so they start over too.
+    writing = if job.writing && String.starts_with?(text, job.partial), do: job.writing, else: name()
+    {:noreply, %{s | job: %{job | partial: text, writing: writing}}}
+  end
 
   # Something the agent is doing, for the list the phone shows while it works (the last 40).
   def handle_info({:agent_step, pid, tool, input}, %{job: %{task: %{pid: pid}} = job} = s) do
@@ -209,10 +214,17 @@ defmodule TinyAxe.Session do
       match?({:ok, _, _}, result) ->
         {:ok, text, cli} = result
         turn = %{prompt: job.text, answer: text}
-        Store.add_turn(s.ctx.store, s.session.id, turn)
         # A phone that waited for the answer has already seen it, so it isn't left "done".
-        s = change(s, %{cli: cli, turns: Enum.take(s.session.turns ++ [turn], -@max_turns),
-          state: if(waited, do: "idle", else: "done"), pending: nil, updated: now()})
+        done = %{s.session | cli: cli, turns: Enum.take(s.session.turns ++ [turn], -@max_turns), last: s.session.last + 1,
+          state: if(waited, do: "idle", else: "done"), pending: nil, updated: now()}
+
+        # Nobody hears it is finished before the answer and everything that goes with it are saved.
+        s =
+          case Store.finish(s.ctx.store, done, turn) do
+            :ok -> publish(%{s | session: done})
+            {:error, _} -> change(s, %{state: "failed", pending: nil, unsent: job.text, error: @unsaved, updated: now()})
+          end
+
         notify(job, s, result)
         {:noreply, s}
 
@@ -226,7 +238,7 @@ defmodule TinyAxe.Session do
       true ->
         failed = result == :failed and not waited
         s = change(s, %{state: if(failed, do: "failed", else: "idle"), pending: nil,
-          error: if(failed, do: @failed), updated: now()})
+          unsent: if(failed, do: job.text), error: if(failed, do: @failed), updated: now()})
         notify(job, s, result)
         {:noreply, s}
     end
@@ -253,8 +265,12 @@ defmodule TinyAxe.Session do
     s = %{s | session: Map.merge(s.session, fields)}
     persist(s)
     publish(s)
-    s
   end
+
+  # Looking at a finished session is what clears it from "done" and "needs you". The message it
+  # couldn't answer is kept until the next one is sent.
+  defp looked(%{session: %{state: state}} = s) when state in ["done", "failed"], do: change(s, %{state: "idle", error: nil})
+  defp looked(s), do: s
 
   defp persist(s), do: Store.put(s.ctx.store, s.session)
 
@@ -268,11 +284,14 @@ defmodule TinyAxe.Session do
         created: Map.get(x, :created) || x.updated, archived: Map.get(x, :archived),
         order: {x.updated, System.unique_integer([:monotonic])}}
     end)
+
+    s
   end
 
   defp shown(s) do
     s.session
     |> Map.put(:partial, s.job && s.job.partial)
+    |> Map.put(:writing, s.job && s.job.writing)
     |> Map.put(:approval, s.job && List.first(s.job.approvals) |> shown_approval())
     |> Map.put(:steps, (s.job && s.job.steps) || [])
   end
@@ -280,5 +299,6 @@ defmodule TinyAxe.Session do
   defp shown_approval(nil), do: nil
   defp shown_approval(r), do: %{call: r.id, tool: r.tool, summary: r.summary, detail: r.detail}
 
+  defp name, do: Base.encode16(:crypto.strong_rand_bytes(4), case: :lower)
   defp now, do: System.system_time(:millisecond)
 end

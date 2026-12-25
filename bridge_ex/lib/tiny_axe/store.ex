@@ -16,7 +16,11 @@ defmodule TinyAxe.Store do
   def ids(store), do: GenServer.call(store, :ids)
   def load(store, id), do: GenServer.call(store, {:load, id})
   def put(store, session), do: GenServer.call(store, {:put, session})
-  def add_turn(store, id, turn), do: GenServer.call(store, {:add_turn, id, turn})
+  @doc """
+  Saves a finished turn together with the session as it stands after it: both or neither.
+  Returns `:ok`, or `{:error, reason}` with nothing changed.
+  """
+  def finish(store, session, turn), do: GenServer.call(store, {:finish, session, turn})
   def delete(store, id), do: GenServer.call(store, {:delete, id})
 
   @doc "Folders the phone may start sessions in, chosen on this computer. `ask: false` means agents there act without asking."
@@ -88,6 +92,8 @@ defmodule TinyAxe.Store do
     add_column(db, "sessions", "created", "INTEGER")
     add_column(db, "sessions", "archived", "INTEGER")
     add_column(db, "audit", "auto", "INTEGER NOT NULL DEFAULT 0")
+    # A message whose agent failed or was cut off, kept so it can be sent again.
+    add_column(db, "sessions", "unsent", "TEXT")
 
     {:ok, db}
   end
@@ -99,15 +105,19 @@ defmodule TinyAxe.Store do
 
   def handle_call({:load, id}, _from, db) do
     reply =
-      case all(db, "SELECT id, provider, cli, title, updated, state, pending, error, folder, created, archived FROM sessions WHERE id = ?1", [id]) do
-        [[id, provider, cli, title, updated, state, pending, error, folder, created, archived]] ->
+      case all(db, "SELECT id, provider, cli, title, updated, state, pending, error, folder, created, archived, unsent FROM sessions WHERE id = ?1", [id]) do
+        [[id, provider, cli, title, updated, state, pending, error, folder, created, archived, unsent]] ->
           turns =
             db
             |> all("SELECT prompt, answer FROM turns WHERE session = ?1 ORDER BY n", [id])
             |> Enum.map(fn [prompt, answer] -> %{prompt: prompt, answer: answer} end)
 
+          [[last]] = all(db, "SELECT COALESCE(MAX(n), 0) FROM turns WHERE session = ?1", [id])
+
           %{id: id, provider: provider, cli: cli, title: title, updated: updated, state: state,
-            pending: pending, error: error, folder: folder, turns: turns,
+            pending: pending, error: error, unsent: unsent, folder: folder,
+            # `last` counts every turn there ever was; the oldest are trimmed from `turns`.
+            turns: turns, last: last,
             # Sessions saved before start times were kept use their last activity.
             created: created || updated, archived: archived}
 
@@ -119,22 +129,20 @@ defmodule TinyAxe.Store do
   end
 
   def handle_call({:put, s}, _from, db) do
-    run(db, """
-    INSERT INTO sessions (id, provider, cli, title, updated, state, pending, error, folder, created, archived)
-    VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
-    ON CONFLICT (id) DO UPDATE SET provider = ?2, cli = ?3, title = ?4, updated = ?5,
-      state = ?6, pending = ?7, error = ?8, folder = ?9, created = ?10, archived = ?11
-    """, [s.id, s.provider, s.cli, s.title, s.updated, s.state, s.pending, s.error, Map.get(s, :folder),
-          Map.get(s, :created) || s.updated, Map.get(s, :archived)])
-
+    save(db, s)
     {:reply, :ok, db}
   end
 
-  def handle_call({:add_turn, id, turn}, _from, db) do
-    [[n]] = all(db, "SELECT COALESCE(MAX(n), 0) + 1 FROM turns WHERE session = ?1", [id])
-    run(db, "INSERT INTO turns (session, n, prompt, answer) VALUES (?1, ?2, ?3, ?4)", [id, n, turn.prompt, turn.answer])
-    run(db, "DELETE FROM turns WHERE session = ?1 AND n <= ?2", [id, n - @max_turns])
-    {:reply, :ok, db}
+  def handle_call({:finish, s, turn}, _from, db) do
+    reply =
+      together(db, fn ->
+        [[n]] = all(db, "SELECT COALESCE(MAX(n), 0) + 1 FROM turns WHERE session = ?1", [s.id])
+        run(db, "INSERT INTO turns (session, n, prompt, answer) VALUES (?1, ?2, ?3, ?4)", [s.id, n, turn.prompt, turn.answer])
+        run(db, "DELETE FROM turns WHERE session = ?1 AND n <= ?2", [s.id, n - @max_turns])
+        save(db, s)
+      end)
+
+    {:reply, reply, db}
   end
 
   def handle_call({:delete, id}, _from, db) do
@@ -242,6 +250,30 @@ defmodule TinyAxe.Store do
 
     {:reply, Enum.map(rows, fn [at, session, tool, summary, allowed, auto] ->
       %{at: at, thread: session, tool: tool, summary: summary, allowed: allowed == 1, auto: auto == 1} end), db}
+  end
+
+  defp save(db, s) do
+    run(db, """
+    INSERT INTO sessions (id, provider, cli, title, updated, state, pending, error, folder, created, archived, unsent)
+    VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
+    ON CONFLICT (id) DO UPDATE SET provider = ?2, cli = ?3, title = ?4, updated = ?5,
+      state = ?6, pending = ?7, error = ?8, folder = ?9, created = ?10, archived = ?11, unsent = ?12
+    """, [s.id, s.provider, s.cli, s.title, s.updated, s.state, s.pending, s.error, Map.get(s, :folder),
+          Map.get(s, :created) || s.updated, Map.get(s, :archived), Map.get(s, :unsent)])
+  end
+
+  # Every write in `fun` is saved, or none is.
+  defp together(db, fun) do
+    with :ok <- Sqlite3.execute(db, "BEGIN IMMEDIATE") do
+      try do
+        fun.()
+        :ok = Sqlite3.execute(db, "COMMIT")
+      rescue
+        error ->
+          Sqlite3.execute(db, "ROLLBACK")
+          {:error, error}
+      end
+    end
   end
 
   defp add_column(db, table, column, type) do

@@ -30,7 +30,7 @@ TinyAxe.Bridge  (Supervisor, :rest_for_one)
 ├── DynamicSupervisor session processes (TinyAxe.Session, :transient)
 ├── Replay            nonces seen in the last 90 seconds
 ├── Providers         which agent CLIs are installed and signed in (15 s cache)
-├── Sessions          admission: 3 running agents, 50 sessions, creates and evicts
+├── Sessions          admission: 3 running agents, 50 open sessions, 200 in History
 └── Bandit (:http)    POST /v1/chat → TinyAxe.Router
 ```
 
@@ -51,6 +51,12 @@ TinyAxe.Bridge  (Supervisor, :rest_for_one)
 - **Restarts.** At boot the bridge starts a process for every saved session. A session that was
   working when the bridge stopped comes back as **needs you** with "The bridge stopped while
   this agent was working. Send your message again."
+- **A finished turn** is saved in one transaction with the CLI's session id and the session's new
+  state, and only then shown as done. If that fails, nothing of it is kept, and the session says the
+  agent finished but its answer couldn't be saved, so you check its work before sending again.
+- **Limits.** Starting, archiving and reopening a session all go through `Sessions`. Past 50 open, the
+  ones idle the longest move to History (never one that is working or was just reopened); past 200
+  there, the ones moved longest ago are deleted.
 
 ### Storage
 
@@ -58,7 +64,7 @@ TinyAxe.Bridge  (Supervisor, :rest_for_one)
 
 | Table | Holds |
 | --- | --- |
-| `sessions` | id (the phone's handle), provider, the CLI's own session id, title, updated, state, pending prompt, error |
+| `sessions` | id (the phone's handle), provider, the CLI's own session id, title, updated, state, pending prompt, error, `unsent` (a message the agent failed on or was cut off from, until the next one is sent) |
 | `turns` | session, n, prompt, answer (the last 200 per session) |
 | `dogears` | saved pieces and headings: kind, text, session, title, provider, created, position |
 
@@ -167,7 +173,7 @@ and Google directly (a Secretary task).
 
 One route, `POST /v1/chat`. The body is `hex(nonce) ‖ hex(secretbox(json))` under the
 computer's key, with `{type: "request", time, body}` inside. The reply is sealed the same way
-and names the request's nonce. Requests: `ping`, `chat`, `sessions`, `session`, `stop`,
+and names the request's nonce. Requests: `ping`, `chat`, `sessions`, `session`, `turns`, `seen`, `stop`,
 `providers`, `folders`, `approve`, `history`, `archive`, `restore`, `rename`, and those for dog ears (below). `archive` moves a
 session to History (refused while its agent works), `restore` brings it back, still holding
 its agent's own conversation id, and `history` lists those sessions with `started` and `ended`.
@@ -177,6 +183,23 @@ A session in History refuses new messages until it is restored. `rename {thread,
 carries `partial` while the agent writes and `approval` while it waits for you.
 `ready.features` lists what the bridge supports (`sessions`, `providers`, `background`,
 `folders`, `approvals`, `history`, `rename`, `dogears`, `browse`, `activity`).
+
+**Reading a chat.** Turns are numbered from 1.
+
+- **`session {thread, after, live}`** returns only the turns after number `after`, with `first`, `last`
+  (the newest there is) and `oldest` (the oldest kept). One answer carries the newest 120 KB of them,
+  or a single longer turn, so it always fits through the relay along with the status and approval.
+- **`turns {thread, before}`** returns the page before a turn, for **earlier messages** and for dog
+  ears from further back.
+- **`live`** does the same for the reply being written. The answer's `live: {id, from, to}` says where
+  `partial` belongs, and the phone hands `{id, at: to}` back next time.
+- **`seen {thread, updated}`** says you saw how the session ended; that clears "done" and "needs you",
+  unless something newer happened. Reading changes nothing, so a phone that switches networks can
+  ask again without losing an error.
+- **`unsent`** is the message the agent failed on. The phone puts it back in an empty message box.
+
+A `session` request without `after` is from an older phone: it gets the whole chat, and asking counts
+as having seen it. A newer phone with an older bridge gets no `last`, and takes the whole chat too.
 
 **Dog ears** are pieces of replies saved with the axe, plus the headings that group them into
 an outline. `dogears` lists them in order; `dogear {thread, text}` saves a piece,
@@ -209,7 +232,7 @@ Agent access rides on this version for now:
 
 ### Version 2: events
 
-Version 1 polls once a second and resends the whole history. Version 2 replaces the polling
+Version 1 polls once a second. Version 2 replaces the polling
 with an event log, without a second route or a socket, so
 every message keeps the same sealing, 90-second window and replay check, and a future relay
 only ever has to pass sealed POSTs back and forth.
@@ -219,7 +242,7 @@ only ever has to pass sealed POSTs back and forth.
   input), `tool_result` (allowed or denied, and a short outcome), `state`, `error`.
 - **`events {thread, after}`** returns every event after that number, waiting up to 20 seconds
   for one to arrive (a long poll). Replies arrive as they happen instead of once a second, and
-  the phone only downloads what is new, not the whole history each time.
+  without asking again and again.
 - **`approve`** stays as it is in version 1.
 - **Version check.** A bridge that speaks version 2 adds `events` to `ready.features`. A phone that doesn't see them stays on version 1, and an older phone never
   asks for them, so either side can update first.

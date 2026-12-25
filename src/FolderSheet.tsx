@@ -13,6 +13,9 @@ type Props = {
   folders: Folder[];
   // Where Tiny Axe was opened on the computer: the first choice.
   start?: { name: string; path: string };
+  // Why the folders used before aren't here, and how to ask for them again.
+  problem: string;
+  retry: () => Promise<void>;
   close: () => void;
   back: () => void;
   pick: (folder?: Folder) => void;
@@ -21,7 +24,7 @@ type Place = { path: string; up?: string; folders: FoundFolder[] };
 
 // Where a new session works: a folder used before, any other in the computer's home folder, or
 // none. Full access is the usual choice; turning it on for a folder takes Face ID.
-export default function FolderSheet({ ask, agent, host, folders, start, close, back, pick }: Props) {
+export default function FolderSheet({ ask, agent, host, folders, start, problem, retry, close, back, pick }: Props) {
   const name = providerName(agent);
   const [full, setFull] = useState(true);
   // The folder being looked in, once browsing.
@@ -101,6 +104,11 @@ export default function FolderSheet({ ask, agent, host, folders, start, close, b
               onPress={() => void work(place.path, folders.find(x => x.path === place.path))} />
             : <Text style={s.meta}>Open a folder to work in it.</Text>}
           </> : <ScrollView style={s.list} contentContainerStyle={{ gap: 10 }}>
+            {!!problem && <View style={s.head}>
+              <Text accessibilityLiveRegion="polite" style={[s.body, s.flex, { color: c.red }]}>▲ Your folders didn’t load. {problem}</Text>
+              <Button label="retry" accessibilityLabel="Load folders again" disabled={busy}
+                onPress={() => { setBusy(true); void retry().finally(() => setBusy(false)); }} />
+            </View>}
             {start && <Used folder={folders.find(x => x.path === start.path)} name={start.name} path={start.path}
               first disabled={busy} onPress={known => void work(start.path, known)} />}
             <Pressable accessibilityRole="button" accessibilityLabel="Choose a folder" disabled={busy} onPress={() => void look()}

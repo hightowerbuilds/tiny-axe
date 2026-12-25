@@ -47,7 +47,12 @@ export type Request =
   | { kind: 'open-folder'; path: string; ask: boolean }
   | { kind: 'approve'; thread: string; call: string; allow: boolean }
   | { kind: 'sessions' }
-  | { kind: 'session'; thread: string }
+  // after: the last turn the phone has, so only newer ones come. live: how much of the reply being
+  // written it has. Asking changes nothing; seen says you saw how the session ended at `updated`.
+  | { kind: 'session'; thread: string; after?: number; live?: { id: string; at: number } }
+  | { kind: 'seen'; thread: string; updated: number }
+  // The turns before this one, a page at a time.
+  | { kind: 'turns'; thread: string; before: number }
   | { kind: 'stop'; thread: string }
   // History: archive moves a session there, restore brings it back with its agent's conversation.
   | { kind: 'history' }
@@ -71,7 +76,13 @@ export type Reply =
   // partial: the reply written so far while the agent works, from bridges that stream.
   | { kind: 'session'; thread: string; provider: ProviderId; turns: Turn[]; state: SessionState; pending?: string; partial?: string;
       error?: string; folder?: string; approval?: Approval; steps?: string[];
-      title?: string; started?: number; updated?: number; ended?: number }
+      title?: string; started?: number; updated?: number; ended?: number;
+      // unsent: a message the agent failed on, to send again. first, last, oldest: the numbers of the
+      // first turn here, the newest there is and the oldest kept. live: where partial belongs in the
+      // reply being written. Older bridges leave all of these out and send the whole chat.
+      unsent?: string; first?: number; last?: number; oldest?: number; live?: { id: string; from: number; to: number } }
+  | { kind: 'turns'; thread: string; turns: Turn[]; first: number; last: number; oldest: number }
+  | { kind: 'seen'; thread: string }
   // start: the folder to offer first, where the terminal app was last opened.
   | { kind: 'folders'; folders: Folder[]; start?: { name: string; path: string } }
   | { kind: 'browse'; path: string; up?: string; folders: FoundFolder[] }

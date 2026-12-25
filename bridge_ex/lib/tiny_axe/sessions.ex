@@ -1,8 +1,8 @@
 defmodule TinyAxe.Sessions do
   @moduledoc """
-  Starts session processes and decides whether a new message may run. New messages go through
-  this one process, so the three-agent limit and the 50-session cap can't race. Reading,
-  viewing and stopping go straight to the session.
+  Starts session processes and decides whether a new message may run. New messages, and moves to
+  History and back, go through this one process, so the three-agent limit and the caps on open
+  and past sessions can't race. Reading, viewing and stopping go straight to the session.
   """
   use GenServer
   alias TinyAxe.{Session, Store}
@@ -19,6 +19,9 @@ defmodule TinyAxe.Sessions do
 
   @doc "Starts a message. Returns `{:started, thread}` or `{:error, message}`."
   def chat(ctx, body, waiter), do: GenServer.call(ctx.manager, {:chat, body, waiter}, 15_000)
+
+  @doc "Moves a session to History (`:archive`) or back (`:restore`). Returns `:ok` or `{:error, message}`."
+  def move(ctx, where, thread), do: GenServer.call(ctx.manager, {:move, where, thread}, 15_000)
 
   @doc "The session process for a phone's thread handle, started from disk if needed."
   def find(ctx, id) when is_binary(id) do
@@ -67,6 +70,17 @@ defmodule TinyAxe.Sessions do
 
   @impl true
   def handle_call({:chat, body, waiter}, _from, ctx), do: {:reply, start(ctx, body, waiter), ctx}
+
+  def handle_call({:move, where, thread}, _from, ctx) do
+    moved =
+      case find(ctx, thread) do
+        nil -> {:error, @expired}
+        pid -> if where == :archive, do: Session.archive(pid), else: Session.restore(pid)
+      end
+
+    if moved == :ok, do: evict(ctx, thread)
+    {:reply, moved, ctx}
+  end
 
   defp start(ctx, body, waiter) do
     text = body["text"]
@@ -126,26 +140,21 @@ defmodule TinyAxe.Sessions do
       state: "idle", pending: nil, error: nil, folder: folder, created: now(), archived: nil})
 
     pid = find(ctx, id)
-    evict(ctx)
+    evict(ctx, id)
     pid
   end
 
-  # Over the cap, the session idle the longest moves to History (working sessions never do),
-  # and past History's own cap the one moved there longest ago is deleted.
-  defp evict(ctx) do
+  # Over the cap, the sessions idle the longest move to History (working ones never do), and past
+  # History's own cap the ones moved there longest ago are deleted. `keep` is the session this is
+  # making room for.
+  defp evict(ctx, keep) do
     open = list(ctx)
+    idle = open |> Enum.reverse() |> Enum.reject(&(&1.state == "working" or &1.id == keep))
+    for %{id: id} <- Enum.take(idle, max(length(open) - @max_sessions, 0)), pid = find(ctx, id), do: Session.archive(pid)
 
-    if length(open) > @max_sessions do
-      case open |> Enum.reverse() |> Enum.find(&(&1.state != "working")) do
-        %{id: id} -> if pid = find(ctx, id), do: Session.archive(pid)
-        nil -> :ok
-      end
-    end
-
-    case history(ctx) do
-      old when length(old) > @max_history -> if pid = find(ctx, List.last(old).id), do: Session.delete(pid)
-      _ -> :ok
-    end
+    past = history(ctx)
+    old = past |> Enum.reverse() |> Enum.reject(&(&1.id == keep))
+    for %{id: id} <- Enum.take(old, max(length(past) - @max_history, 0)), pid = find(ctx, id), do: Session.delete(pid)
   end
 
   defp utf16_length(text), do: byte_size(:unicode.characters_to_binary(text, :utf8, :utf16)) |> div(2)

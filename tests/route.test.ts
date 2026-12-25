@@ -94,3 +94,13 @@ test('the mailbox name matches the bridge’s, and only safe relay addresses are
   assert.equal(relayAddress('https://tiny-axe-relay.fly.dev'), 'https://tiny-axe-relay.fly.dev');
   for (const bad of ['http://relay.example', 'https://a.b/path', 'https://user@a.b', 'ftp://a.b', '', undefined]) assert.equal(relayAddress(bad), undefined);
 });
+
+test('a chat whose answer got lost at home is asked for again, and so is saying it was seen', async () => {
+  for (const kind of ['session', 'seen', 'turns']) {
+    const w = world({ [HOME]: 'up', [RELAY]: 'up' });
+    await w.ask('ping');
+    w.at[HOME] = w.at[NAME] = 'silent';
+    assert.deepEqual(await w.ask(kind), { kind: 'started', thread: RELAY });
+    assert.deepEqual([w.count(kind + ' ' + HOME), w.count(kind + ' ' + RELAY)], [1, 1]);
+  }
+});

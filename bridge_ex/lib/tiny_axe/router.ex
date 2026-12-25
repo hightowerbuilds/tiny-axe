@@ -12,6 +12,9 @@ defmodule TinyAxe.Router do
   @max_body 160_000
   @legacy_wait 170_000
   @max_dogear 20_000
+  # The most conversation one answer carries, in bytes of JSON (twice that once sealed). A single
+  # longer turn still goes, alone. Kept well under the relay's limit and quick on a slow connection.
+  @page 120_000
 
   @impl true
   def init(name), do: name
@@ -86,8 +89,7 @@ defmodule TinyAxe.Router do
     do: %{kind: "history", sessions: summaries(ctx, Sessions.history(ctx))}
 
   defp dispatch(ctx, %{"kind" => kind, "thread" => thread}) when kind in ~w(archive restore) do
-    with pid when is_pid(pid) <- Sessions.find(ctx, thread),
-         :ok <- safe(fn -> if kind == "archive", do: Session.archive(pid), else: Session.restore(pid) end) do
+    with :ok <- safe(fn -> Sessions.move(ctx, if(kind == "archive", do: :archive, else: :restore), thread) end) do
       %{kind: if(kind == "archive", do: "archived", else: "restored"), thread: thread}
     else
       {:error, message} -> error(message)
@@ -220,18 +222,50 @@ defmodule TinyAxe.Router do
     end
   end
 
-  defp dispatch(ctx, %{"kind" => "session", "thread" => thread}) do
+  # The phone says which turn it has up to (`after`) and how much of the reply being written, and
+  # gets what is new. Reading changes nothing here, so a phone may ask again on another network;
+  # it says what it saw with `seen`. Older phones leave `after` out: they get the whole
+  # conversation, and asking counts as seeing it.
+  defp dispatch(ctx, %{"kind" => "session", "thread" => thread} = body) do
+    paged = is_integer(body["after"])
+
     with pid when is_pid(pid) <- Sessions.find(ctx, thread),
-         s when is_map(s) <- safe(fn -> Session.view(pid) end) do
-      %{kind: "session", thread: thread, provider: s.provider, turns: s.turns, state: s.state, title: s.title,
+         s when is_map(s) <- safe(fn -> if paged, do: Session.peek(pid), else: Session.view(pid) end) do
+      # A phone ahead of this computer has turns from before its database was replaced.
+      since = if paged and body["after"] in 0..s.last, do: body["after"], else: 0
+      turns = if paged, do: page(s, since + 1, s.last), else: %{turns: s.turns}
+
+      %{kind: "session", thread: thread, provider: s.provider, state: s.state, title: s.title,
         started: s[:created] || s.updated, updated: s.updated}
+      |> Map.merge(turns)
       |> maybe(:ended, s[:archived])
       |> maybe(:folder, folder_names(ctx)[s[:folder]])
       |> maybe(:approval, s[:approval])
       |> maybe(:steps, if(s[:steps] not in [nil, []], do: s[:steps]))
       |> maybe(:pending, s.pending)
-      |> maybe(:partial, if(s.partial != "", do: s.partial))
+      |> Map.merge(if paged, do: written(s, body["live"]), else: %{})
+      |> maybe(:partial, if(not paged and s.partial != "", do: s.partial))
+      |> maybe(:unsent, s[:unsent])
       |> maybe(:error, s.error)
+    else
+      _ -> error(Sessions.expired())
+    end
+  end
+
+  # Earlier turns, a page at a time: the newest ones before turn `before`.
+  defp dispatch(ctx, %{"kind" => "turns", "thread" => thread, "before" => before}) when is_integer(before) do
+    with pid when is_pid(pid) <- Sessions.find(ctx, thread),
+         s when is_map(s) <- safe(fn -> Session.peek(pid) end) do
+      Map.merge(%{kind: "turns", thread: thread}, page(s, 1, min(before - 1, s.last)))
+    else
+      _ -> error(Sessions.expired())
+    end
+  end
+
+  defp dispatch(ctx, %{"kind" => "seen", "thread" => thread, "updated" => updated}) when is_integer(updated) do
+    with pid when is_pid(pid) <- Sessions.find(ctx, thread),
+         :ok <- safe(fn -> Session.seen(pid, updated) end) do
+      %{kind: "seen", thread: thread}
     else
       _ -> error(Sessions.expired())
     end
@@ -264,7 +298,7 @@ defmodule TinyAxe.Router do
     end
   end
 
-  defp dispatch(_ctx, %{"kind" => kind}) when kind in ~w(session stop approve archive restore rename dogear),
+  defp dispatch(_ctx, %{"kind" => kind}) when kind in ~w(session turns seen stop approve archive restore rename dogear),
     do: error(Sessions.expired())
 
   defp dispatch(_ctx, _body), do: error("Update the Tiny Axe bridge on this computer.")
@@ -293,6 +327,43 @@ defmodule TinyAxe.Router do
       |> maybe(:waiting, x[:waiting] || nil)
     end
   end
+
+  # The newest turns numbered `from` to `to` that fit in one answer. `first` is the number of the
+  # first one sent, `last` the newest there is and `oldest` the oldest still kept.
+  defp page(s, from, to) do
+    oldest = s.last - length(s.turns) + 1
+
+    {turns, _} =
+      s.turns
+      |> Enum.with_index(oldest)
+      |> Enum.reverse()
+      |> Enum.filter(fn {_, n} -> n >= from and n <= to end)
+      |> Enum.reduce_while({[], 0}, fn {turn, _}, {taken, size} ->
+        size = size + byte_size(JSON.encode!(turn))
+        if taken == [] or size <= @page, do: {:cont, {[turn | taken], size}}, else: {:halt, {taken, size}}
+      end)
+
+    %{turns: turns, first: max(to, oldest - 1) - length(turns) + 1, last: s.last, oldest: oldest}
+  end
+
+  # The reply being written, from where the phone has it up to. `id` changes when it starts over.
+  # `from` and `to` are places in it that the phone only hands back.
+  defp written(%{partial: text, writing: id}, live) when is_binary(text) and text != "" do
+    from =
+      case live do
+        %{"id" => ^id, "at" => at} when is_integer(at) and at >= 0 and at <= byte_size(text) -> if boundary?(text, at), do: at, else: 0
+        _ -> 0
+      end
+
+    to = back(text, min(from + @page, byte_size(text)))
+    %{partial: binary_part(text, from, to - from), live: %{id: id, from: from, to: to}}
+  end
+
+  defp written(_s, _live), do: %{}
+
+  # Never cuts a character in half.
+  defp back(text, at), do: if(boundary?(text, at), do: at, else: back(text, at - 1))
+  defp boundary?(text, at), do: at in [0, byte_size(text)] or Bitwise.band(:binary.at(text, at), 0xC0) != 0x80
 
   defp dogears(ctx) do
     list = for d <- TinyAxe.Store.dogears(ctx.store), do: Map.reject(d, fn {_, v} -> v in [nil, false] end)

@@ -20,6 +20,9 @@ type Props = {
   providers: ProviderStatus[] | null;
   providersError: string;
   folders: Folder[] | null;
+  // Why the folders couldn't be loaded; a bridge too old to have any is not an error.
+  foldersError: string;
+  onLoadFolders: () => Promise<void>;
   start?: { name: string; path: string };
   onAdd: (code: string, name: string) => Promise<void>;
   onRefresh: () => void;
@@ -113,11 +116,12 @@ function Row({ session, holding, onPress, onHold, onArchive, onCancel }: {
   );
 }
 
-function AgentSheet({ ask, host, providers, providersError, folders, start, onLoadProviders, onSettings, close, pick }:
+function AgentSheet({ ask, host, providers, providersError, folders, foldersError, onLoadFolders, start, onLoadProviders, onSettings, close, pick }:
   Props & { close: () => void; pick: (id: ProviderId, folder?: Folder) => void }) {
   // Picking an agent leads on to picking where it works.
   const [agent, setAgent] = useState<ProviderId | null>(null);
   if (agent) return <FolderSheet ask={ask} host={host} agent={agent} folders={folders ?? []} start={start} close={close}
+    problem={foldersError} retry={onLoadFolders}
     back={() => setAgent(null)} pick={folder => pick(agent, folder)} />;
   return (
     <Modal animationType="slide" transparent onRequestClose={close}>

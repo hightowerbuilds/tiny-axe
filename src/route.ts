@@ -21,7 +21,7 @@ export const pace = {
 };
 
 // Asking for these twice does no harm. Anything else is sent once only.
-const READS = new Set<Request['kind']>(['ping', 'sessions', 'session', 'history', 'providers', 'folders', 'browse', 'dogears']);
+const READS = new Set<Request['kind']>(['ping', 'sessions', 'session', 'seen', 'turns', 'history', 'providers', 'folders', 'browse', 'dogears']);
 
 type Way = { url: string; away: boolean; at: number; looked: number };
 const ways = new Map<string, Way>();

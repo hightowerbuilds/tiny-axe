@@ -61,11 +61,14 @@ function Shell() {
   const [providersError, setProvidersError] = useState('');
   // Project folders on the active computer. null when its bridge is too old to have them.
   const [folders, setFolders] = useState<Folder[] | null>(null);
+  const [foldersError, setFoldersError] = useState('');
   const [start, setStart] = useState<{ name: string; path: string } | undefined>();
   const current = useRef(pair);
   current.current = pair;
   const saved = useRef(computers);
   const inflight = useRef(new Set<AbortController>());
+  // The last word sent about having seen a session, so the list doesn't show it as new again.
+  const seeing = useRef<Promise<unknown>>(Promise.resolve());
 
   useEffect(() => {
     let alive = true;
@@ -79,7 +82,12 @@ function Shell() {
   }, []);
 
   // Each request belongs to the pairing it started with. Answers for an older pairing are dropped.
-  async function ask(body: Request) {
+  function ask(body: Request) {
+    const answer = send(body);
+    if (body.kind === 'seen') seeing.current = answer.catch(() => undefined);
+    return answer;
+  }
+  async function send(body: Request) {
     const target = current.current;
     if (!target) throw new Error('Sign in to a computer first.');
     const controller = new AbortController();
@@ -98,6 +106,7 @@ function Shell() {
     if (!current.current) return;
     if (!quiet) { setLoading(true); setError(''); }
     try {
+      await Promise.race([seeing.current, new Promise(resolve => setTimeout(resolve, 1000))]);
       const reply = await ask({ kind: 'sessions' });
       if (reply?.kind !== 'sessions') return;
       setSessions(reply.sessions);
@@ -130,15 +139,33 @@ function Shell() {
     return () => clearInterval(timer);
   }, [home, online]);
 
+  // A bridge that doesn't know about folders is one thing; one that couldn't say right now is
+  // another, and must never look like it: an agent started without its folder has no files.
+  async function loadFolders() {
+    const target = current.current;
+    setFoldersError('');
+    try {
+      const reply = await ask({ kind: 'folders' });
+      if (reply?.kind !== 'folders') return;
+      setFolders(reply.folders);
+      setStart(reply.start);
+    } catch (err) {
+      const about = await ask({ kind: 'ping' }).catch(() => null);
+      if (current.current?.key !== target?.key) return;
+      setStart(undefined);
+      if (about?.kind === 'ready' && !about.features?.includes('folders')) { setFolders(null); return; }
+      setFolders([]);
+      setFoldersError(message(err, 'Couldn’t load the folders on your computer.'));
+    }
+  }
+
   async function loadProviders(fresh = false) {
     if (!current.current || (providers && !fresh)) return;
     setProvidersError('');
     if (fresh) setProviders(null);
     try {
       // Both before the agents show, so picking one always knows whether to ask for a folder.
-      const [reply, list] = await Promise.all([ask({ kind: 'providers' }), ask({ kind: 'folders' }).catch(() => null)]);
-      setFolders(list?.kind === 'folders' ? list.folders : null);
-      setStart(list?.kind === 'folders' ? list.start : undefined);
+      const [reply] = await Promise.all([ask({ kind: 'providers' }), loadFolders()]);
       if (reply?.kind === 'providers') setProviders(reply.providers);
     } catch (err) {
       setProvidersError(message(err, 'Couldn’t check the agents on your computer.'));
@@ -179,6 +206,7 @@ function Shell() {
     setSessions([]);
     setProviders(null);
     setFolders(null);
+    setFoldersError('');
     setHost('');
     setOnline(null);
     setError('');
@@ -215,6 +243,7 @@ function Shell() {
           {tab === 'sessions'
             ? <Home ask={ask} pair={pair} host={host} haptics={haptics} sessions={sessions} loading={loading} error={error}
                 providers={providers} providersError={providersError} folders={folders} start={start} onAdd={addOne}
+                foldersError={foldersError} onLoadFolders={loadFolders}
                 onRefresh={() => void refreshSessions()} onLoadProviders={() => void loadProviders(true)}
                 onOpen={info => { if (haptics) vibrate('tick'); setOpen({ key: info.id, id: info.id, provider: info.provider, title: info.title, folder: info.folder }); }}
                 onNew={(provider, folder) => setOpen({ key: 'new-' + Date.now(), provider, folderId: folder?.id, folder: folder?.name })}

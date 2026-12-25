@@ -9,9 +9,10 @@ import Markdown, { type Box } from './Markdown';
 import { confirmOwner } from './owner';
 import Thinking from './Thinking';
 import { colors as c, fonts as f, vibrate, type Feedback } from './theme';
-import { MAX_PROMPT, type Approval, type DogEar, type SessionState, type Turn } from './protocol';
+import { MAX_PROMPT, type Approval, type DogEar, type SessionState } from './protocol';
 import { providerColor, providerName, type Ask, type OpenSession } from './sessions';
 import { stamp } from './time';
+import { earlier, EMPTY, last, newer, SILENT, written, type Transcript } from './transcript';
 import { Button, CopyButton, KeyButton, Rule, Spinner, StateGlyph } from './Term';
 
 type Props = {
@@ -31,7 +32,14 @@ const POLL_MS = 1000;
 export default function Session({ ask, session, haptics, onBack, onClosed, onDogEars }: Props) {
   const insets = useSafeAreaInsets();
   const [draft, setDraft] = useState('');
-  const [turns, setTurns] = useState<Turn[]>([]);
+  // What the phone has of the chat; the refs hold the same, for asking only for what is missing.
+  const [chat, setChat] = useState(EMPTY);
+  const kept = useRef(EMPTY);
+  const live = useRef(SILENT);
+  const loads = useRef(0);
+  const [fetching, setFetching] = useState(false);
+  // Where the list is, to stay put when earlier messages appear above.
+  const scroll = useRef({ y: 0, height: 0, hold: false });
   // null while an existing session's history is still loading.
   const [state, setStateValue] = useState<SessionState | null>(session.id ? null : 'idle');
   const [pending, setPending] = useState('');
@@ -67,6 +75,8 @@ export default function Session({ ask, session, haptics, onBack, onClosed, onDog
   const alive = useRef(true);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const lastPrompt = useRef('');
+  // Whether a message that failed was already put back in the box, so clearing it sticks.
+  const returned = useRef(false);
   const list = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const input = useRef<React.ComponentRef<typeof TextInput>>(null);
 
@@ -82,6 +92,11 @@ export default function Session({ ask, session, haptics, onBack, onClosed, onDog
     setStateValue(next);
   }
 
+  function keep(next: Transcript) {
+    kept.current = next;
+    setChat(next);
+  }
+
   // Leaving only stops watching. The agent keeps working on your computer.
   useEffect(() => {
     if (session.id) void load(session.id);
@@ -93,12 +108,16 @@ export default function Session({ ask, session, haptics, onBack, onClosed, onDog
   async function load(id: string) {
     clearTimeout(timer.current);
     const was = current.current;
+    // Only the newest request counts, so a slow answer can't undo a later one.
+    const mine = ++loads.current;
+    const { id: name, at } = live.current;
     try {
-      const reply = await ask({ kind: 'session', thread: id });
-      if (!alive.current || reply?.kind !== 'session') return;
-      setTurns(reply.turns);
+      const reply = await ask({ kind: 'session', thread: id, after: last(kept.current), live: name ? { id: name, at } : undefined });
+      if (!alive.current || mine !== loads.current || reply?.kind !== 'session') return;
+      keep(newer(kept.current, reply));
+      live.current = written(live.current, reply);
       setPending(reply.pending ?? '');
-      setPartial(reply.state === 'working' ? reply.partial ?? '' : '');
+      setPartial(live.current.text);
       setSteps(reply.state === 'working' ? reply.steps ?? [] : []);
       const asking = reply.state === 'working' ? reply.approval ?? null : null;
       setApproval(old => {
@@ -111,19 +130,49 @@ export default function Session({ ask, session, haptics, onBack, onClosed, onDog
       setArchived(!!reply.ended);
       setState(reply.state);
       if (was === 'working' && reply.state === 'done') feedback('sent');
-      if (reply.error) {
-        report(reply.error);
-        setDraft(old => old || lastPrompt.current);
+      if (reply.error) report(reply.error);
+      // What you are writing now comes first.
+      const unsent = reply.unsent ?? (reply.error ? lastPrompt.current : '');
+      if (unsent && !returned.current) {
+        returned.current = true;
+        setDraft(old => old || unsent);
+      }
+      // Now that it is on the screen. If this gets lost, the list shows it as new once more.
+      if (reply.last !== undefined && reply.updated && (reply.state === 'done' || reply.state === 'failed')) {
+        ask({ kind: 'seen', thread: id, updated: reply.updated }).catch(() => undefined);
       }
       if (reply.state === 'working') timer.current = setTimeout(() => void load(id), POLL_MS);
     } catch (err) {
-      if (!alive.current) return;
+      if (!alive.current || mine !== loads.current) return;
       report(err instanceof Error ? err.message : 'Couldn’t reach your computer.');
       if (was === 'working') timer.current = setTimeout(() => void load(id), POLL_MS * 2);
       else if (was === null) setState('idle');
     }
   }
 
+  async function loadEarlier(id: string) {
+    if (fetching) return;
+    setFetching(true);
+    try {
+      const page = await ask({ kind: 'turns', thread: id, before: kept.current.first });
+      if (!alive.current || page?.kind !== 'turns') return;
+      scroll.current.hold = page.turns.length > 0;
+      keep(earlier(kept.current, page));
+    } catch (err) {
+      if (!alive.current) return;
+      setFind(undefined);
+      report(err instanceof Error ? err.message : 'Couldn’t load earlier messages.');
+    } finally {
+      if (alive.current) setFetching(false);
+    }
+  }
+  const more = chat.oldest < chat.first;
+  // A dog ear from further back: fetch until its piece is here.
+  useEffect(() => {
+    if (find && more && !fetching && thread.current && !chat.turns.some(t => t.answer.includes(find))) void loadEarlier(thread.current);
+  }, [find, chat, fetching]);
+
+  const turns = chat.turns;
   const saved = useMemo(() => new Set(dogears?.filter(d => d.kind === 'clip' && d.thread === thread.current).map(d => d.text)), [dogears, turns]);
   async function axe(source: string) {
     const id = thread.current;
@@ -155,6 +204,7 @@ export default function Session({ ask, session, haptics, onBack, onClosed, onDog
     if (!canSend || sending) return;
     const text = draft.trim();
     lastPrompt.current = text;
+    returned.current = false;
     setFind(undefined);
     clearHints();
     setSending(true);
@@ -167,6 +217,7 @@ export default function Session({ ask, session, haptics, onBack, onClosed, onDog
         thread.current = reply.thread;
         setPending(text);
         setPartial('');
+        live.current = SILENT;
         setSteps([]);
         setAllSteps(false);
         setState('working');
@@ -174,7 +225,7 @@ export default function Session({ ask, session, haptics, onBack, onClosed, onDog
       } else if (reply.kind === 'answer') {
         // An older bridge answers right away instead of working in the background.
         thread.current = reply.thread;
-        setTurns(old => [...old, { prompt: text, answer: reply.text }]);
+        keep({ ...kept.current, turns: [...kept.current.turns, { prompt: text, answer: reply.text }] });
         feedback('sent');
       } else throw new Error('Your computer did not start the agent.');
       setDraft('');
@@ -330,9 +381,20 @@ export default function Session({ ask, session, haptics, onBack, onClosed, onDog
       {!writing && <View style={s.main}>
         {state === null ? <View style={s.hero}><ActivityIndicator color={c.accent} /></View>
         : <ScrollView ref={list} contentContainerStyle={s.messages}
-            onContentSizeChange={() => { if (!find) list.current?.scrollToEnd({ animated: true }); }}>
+            onScroll={e => { scroll.current.y = e.nativeEvent.contentOffset.y; }} scrollEventThrottle={32}
+            onContentSizeChange={(_w, height) => {
+              const { y, height: before, hold } = scroll.current;
+              scroll.current = { y, height, hold: false };
+              if (find) return;
+              if (hold) list.current?.scrollTo({ y: y + height - before, animated: false });
+              else list.current?.scrollToEnd({ animated: true });
+            }}>
             <View ref={content} collapsable={false} style={s.turns}>
-            {turns.map((turn, i) => <View key={i} style={s.turn}>
+            {more && <View style={s.earlier}>
+              <Button label={fetching ? 'loading…' : '↑ earlier messages'} accessibilityLabel="Earlier messages" disabled={fetching}
+                onPress={() => { feedback('tick'); if (thread.current) void loadEarlier(thread.current); }} />
+            </View>}
+            {turns.map((turn, i) => <View key={chat.first + i} style={s.turn}>
               <Text selectable style={s.prompt}><Text style={{ color: c.accent }}>❯ </Text>{turn.prompt}</Text>
               <Markdown text={turn.answer} feedback={feedback} saved={saved} find={find} onFound={showPiece}
                 onAxe={dogears && thread.current ? source => void axe(source) : undefined} />
@@ -441,6 +503,7 @@ const s = StyleSheet.create({  flex: { flex: 1 },
   sub: { color: c.muted, fontFamily: f.regular, fontSize: 13, lineHeight: 20 },
   messages: { paddingHorizontal: 16, paddingTop: 16, paddingBottom: 24 },
   turns: { gap: 22 },
+  earlier: { flexDirection: 'row', justifyContent: 'center' },
   copyReply: { flexDirection: 'row', paddingLeft: 17 },
   turn: { gap: 8 },
   prompt: { fontFamily: f.medium, fontSize: 14, lineHeight: 21, color: c.text },

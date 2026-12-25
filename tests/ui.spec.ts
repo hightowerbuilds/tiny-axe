@@ -9,7 +9,7 @@ import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createBridge } from '../bridge/server.ts';
-import { seal } from '../src/protocol.ts';
+import { open as unseal, seal } from '../src/protocol.ts';
 import type { Respond } from '../bridge/claude.ts';
 import type { CheckProviders } from '../bridge/providers.ts';
 
@@ -391,6 +391,85 @@ test('dog-ear pieces of a reply, build an outline from them, and jump back to th
   await expect(page.getByRole('button', { name: '1 dog ear from this chat' })).toBeVisible();
   await page.getByLabel('Back to dog ears').tap();
   await expect(page.getByLabel(/^Open in chat: Water the tomatoes daily\./)).toBeVisible();
+});
+
+test('a message the agent failed on is back in the box after leaving the chat', async ({ page }) => {
+  test.skip(!elixir, 'Only the Elixir bridge keeps it.');
+  await open(page);
+  const box = page.getByLabel('Message Claude');
+  await say(page, 'Water the garden');
+  await expect(page.getByText('Reply to Water the garden')).toBeVisible();
+  const release = holdAgents();
+  await say(page, 'break the fence');
+  await expect(page.getByLabel('Stop agent')).toBeVisible();
+  await page.getByLabel('Back to sessions').tap();
+  await expect(page.getByText('working · 1')).toBeVisible();
+  release();
+  const card = page.getByRole('button', { name: /^Water the garden, Claude, needs you/ });
+  await card.tap({ timeout: 10000 });
+  await expect(page.getByText(/The agent could not answer/)).toBeVisible();
+  await expect(box).toHaveValue('break the fence');
+  // Seen, so it no longer needs you, but the message is still there to send.
+  await page.getByLabel('Back to sessions').tap();
+  await expect(page.getByText('idle · 1')).toBeVisible();
+  await page.getByRole('button', { name: /^Water the garden, Claude, idle/ }).tap();
+  await expect(box).toHaveValue('break the fence');
+  await box.fill('Mend the fence');
+  await page.getByLabel('Send', { exact: true }).tap();
+  await expect(page.getByText('Reply to Mend the fence')).toBeVisible();
+  await expect(box).toHaveValue('');
+});
+
+test('a long chat opens at its end, and earlier messages load when asked for or for a dog ear', async ({ page }) => {
+  test.skip(!elixir, 'Only the Elixir bridge sends a chat in pages.');
+  await open(page);
+  await say(page, 'Water the garden');
+  await page.getByRole('button', { name: 'Dog-ear: Reply to Water the garden' }).tap();
+  for (const text of ['long one', 'long two', 'long three']) {
+    await say(page, text);
+    await expect(page.getByText(new RegExp('^Reply to ' + text))).toBeVisible();
+  }
+  await page.getByLabel('Back to sessions').tap();
+  await page.getByRole('button', { name: /^Water the garden, Claude, idle, 4 msgs/ }).tap();
+  await expect(page.getByText(/^Reply to long three/)).toBeVisible();
+  await expect(page.getByText(/^Reply to long two/)).toHaveCount(0);
+  const earlier = page.getByLabel('Earlier messages');
+  await earlier.tap();
+  await expect(page.getByText(/^Reply to long two/)).toHaveCount(1);
+  // What was on the screen stays there.
+  await expect(page.getByText('❯ long three')).toBeInViewport();
+  while (await earlier.count()) { await earlier.tap(); await page.waitForTimeout(300); }
+  await expect(page.getByText('Reply to Water the garden', { exact: true })).toHaveCount(1);
+
+  await page.getByLabel('Back to sessions').tap();
+  await page.getByRole('tab', { name: 'Dog ears' }).tap();
+  await page.getByLabel(/^Open in chat: Reply to Water the garden/).tap();
+  await expect(page.getByText('Reply to Water the garden', { exact: true })).toBeInViewport();
+});
+
+test('when the folders can’t be loaded it says so, and never starts a chat without one by itself', async ({ page }) => {
+  test.skip(!elixir, 'Only the Elixir bridge has folders.');
+  await page.goto('/');
+  await expect(page.getByText('npm run tui')).toBeVisible({ timeout: 60000 });
+  const code = await startBridge(page, 'Garden Mac', true);
+  const [, , , port, key] = code.split(':');
+  let lost = true;
+  await page.route(`http://127.0.0.1:${port}/**`, route => {
+    const { packet } = unseal(route.request().postData()!, key!);
+    return lost && packet.type === 'request' && packet.body.kind === 'folders' ? route.abort() : route.fallback();
+  });
+  await pair(page, code);
+  await expect(page.getByText('● online')).toBeVisible();
+  await page.getByRole('button', { name: 'New session' }).tap();
+  await page.getByRole('button', { name: 'Claude', exact: true }).tap();
+  await expect(page.getByText(/Your folders didn’t load/)).toBeVisible();
+  await expect(page.getByLabel('Message Claude')).toHaveCount(0);
+  await expect(page.getByLabel('Just chat, no folder')).toBeVisible();
+  lost = false;
+  await page.getByLabel('Load folders again').tap();
+  await expect(page.getByText(/Your folders didn’t load/)).toHaveCount(0);
+  await page.getByLabel('Work in garden').tap();
+  await expect(page.getByLabel('Message Claude')).toBeVisible();
 });
 
 test('code and text to copy have copy buttons, and web addresses are links', async ({ page }) => {

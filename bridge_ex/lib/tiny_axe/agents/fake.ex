@@ -7,6 +7,7 @@ defmodule TinyAxe.Agents.Fake do
 
   In a project folder, a prompt starting with "edit" asks the phone to approve an edit to
   README.md first, the way Claude asks before using a tool, and says what was decided.
+  A prompt starting with "break" fails, and one starting with "long" gets a very long reply.
   """
   @behaviour TinyAxe.Agent
 
@@ -16,7 +17,7 @@ defmodule TinyAxe.Agents.Fake do
     folder = opts[:folder]
 
     reply =
-      if folder && String.starts_with?(prompt, "edit") do
+      if folder != nil and String.starts_with?(prompt, "edit") do
         id = Base.encode16(:crypto.strong_rand_bytes(4), case: :lower)
         send(session, {:agent_step, self(), "Read", %{"file_path" => Path.join(folder, "README.md")}})
         input = %{"file_path" => Path.join(folder, "README.md"), "old_string" => "old line", "new_string" => "new line"}
@@ -27,13 +28,14 @@ defmodule TinyAxe.Agents.Fake do
           {:approval_answer, ^id, false, _} -> "Left README.md alone"
         end
       else
-        "Reply to " <> prompt
+        "Reply to " <> prompt <> if(String.starts_with?(prompt, "long"), do: String.duplicate(" word", 14_000), else: "")
       end
 
     send(session, {:agent_partial, self(), reply |> String.split(" ") |> Enum.take(3) |> Enum.join(" ")})
     hold = Path.join(TinyAxe.Identity.home(), "hold")
     wait_while(hold)
-    {:ok, reply, "fake-" <> Base.encode16(:crypto.strong_rand_bytes(4), case: :lower)}
+    if String.starts_with?(prompt, "break"), do: {:error, :broken},
+      else: {:ok, reply, "fake-" <> Base.encode16(:crypto.strong_rand_bytes(4), case: :lower)}
   end
 
   defp wait_while(file) do

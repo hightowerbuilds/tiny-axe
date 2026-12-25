@@ -9,11 +9,17 @@ defmodule TinyAxe.RelayTest do
     relay = Module.concat(__MODULE__, "R#{n}")
     bridge = Module.concat(__MODULE__, "B#{n}")
     start_supervised!({TinyAxeRelay, name: relay}, id: :relay)
-    start_supervised!({Bridge, name: bridge, key: key, host: "Mac", agents: %{}, providers: fn -> [] end}, id: :bridge)
+    start_supervised!({Bridge, name: bridge, key: key, host: "Mac", agents: %{"claude" => &asking/3}, providers: fn -> [] end}, id: :bridge)
     url = "http://127.0.0.1:#{TinyAxeRelay.port(relay)}"
     {:ok, _} = Bridge.reach_out(bridge, url)
     joined(relay, bridge)
     %{key: key, relay: relay, bridge: bridge, url: url}
+  end
+
+  # An agent that needs an OK, and says what it was told.
+  defp asking(_prompt, _cli, session) do
+    send(session, {:agent_approval, self(), %{id: "call-1", tool: "Bash", input: %{"command" => "ls"}, reply: self()}})
+    receive do: ({:approval_answer, _, allow, _} -> {:ok, "allowed: #{allow}", "cli"})
   end
 
   defp until(check, tries \\ 200) do
@@ -80,5 +86,31 @@ defmodule TinyAxe.RelayTest do
     assert :ok = Relay.turn(bridge, true)
     joined(relay, bridge)
     assert {200, _} = post(url, key, wire(key, %{kind: "ping"}))
+  end
+
+  test "a chat too long to send at once can still be read, and its approval answered, from away", %{key: key, bridge: bridge, url: url} do
+    ctx = Bridge.ctx(bridge)
+    session = %{id: "long", provider: "claude", cli: "cli", title: "Long", updated: 1, state: "idle", pending: nil, error: nil, folder: nil, created: 1, archived: nil}
+    Store.put(ctx.store, session)
+    # Past the relay's 8 MB once sealed.
+    answer = String.duplicate("a", 20_100)
+    for n <- 1..200, do: :ok = Store.finish(ctx.store, session, %{prompt: "p#{n}", answer: answer})
+
+    ask = fn body ->
+      {200, sealed} = post(url, key, wire(key, body))
+      assert byte_size(sealed) < 300_000
+      {:ok, _, %{"body" => reply}} = Protocol.open(sealed, key)
+      reply
+    end
+
+    assert %{"kind" => "started"} = ask.(%{kind: "chat", text: "Go on", thread: "long", background: true})
+    until(fn -> ask.(%{kind: "session", thread: "long", after: 200})["approval"] end)
+    assert %{"first" => first, "approval" => %{"call" => "call-1"}} = ask.(%{kind: "session", thread: "long", after: 0})
+    assert %{"turns" => earlier, "oldest" => 1} = ask.(%{kind: "turns", thread: "long", before: first})
+    assert List.last(earlier)["prompt"] == "p#{first - 1}"
+
+    assert %{"kind" => "approved"} = ask.(%{kind: "approve", thread: "long", call: "call-1", allow: true})
+    until(fn -> ask.(%{kind: "session", thread: "long", after: 200})["state"] == "done" end)
+    assert %{"turns" => [%{"answer" => "allowed: true"}], "last" => 201} = ask.(%{kind: "session", thread: "long", after: 200})
   end
 end
