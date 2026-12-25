@@ -6,6 +6,7 @@ import { useFonts } from 'expo-font';
 import { JetBrainsMono_400Regular } from '@expo-google-fonts/jetbrains-mono/400Regular';
 import { JetBrainsMono_500Medium } from '@expo-google-fonts/jetbrains-mono/500Medium';
 import { JetBrainsMono_700Bold } from '@expo-google-fonts/jetbrains-mono/700Bold';
+import AsciiAxe from './src/AsciiAxe';
 import Home from './src/Home';
 import Session from './src/Session';
 import History from './src/History';
@@ -221,7 +222,7 @@ function Shell() {
     setTab(next);
   }
 
-  if (!ready) return <ActivityIndicator color={c.accent} />;
+  if (!ready) return <AsciiAxe />;
   const activeName = host || computers.list.find(x => x.code === computers.active)?.name;
   const status = !pair ? { color: c.faint, text: 'signed out' }
     : online === false ? { color: c.red, text: 'offline' }

@@ -5,6 +5,7 @@ import {
 import { colors as c, fonts as f, STATE_ORDER, stateLook } from './theme';
 import { PROVIDERS, type Folder, type Pair, type ProviderId, type ProviderStatus, type SessionInfo } from './protocol';
 import { ago, providerColor, providerName, type Ask } from './sessions';
+import AsciiAxe from './AsciiAxe';
 import FolderSheet from './FolderSheet';
 import Pairing from './Pairing';
 import { Button, Rule, StateGlyph } from './Term';
@@ -41,6 +42,7 @@ export default function Home(props: Props) {
   const [holding, setHolding] = useState<string | null>(null);
   if (!pair) return (
     <ScrollView contentContainerStyle={s.content}>
+      <AsciiAxe />
       <Text style={s.title}><Text style={s.caret}>❯ </Text>put your agents to work</Text>
       <Text style={s.body}>Tiny Axe drives Claude, Codex and Gemini on your own computer. Pair it once, then start sessions from here.</Text>
       <Rule label="sign in to a computer" />
@@ -65,8 +67,9 @@ export default function Home(props: Props) {
           <Button tone="accent" label="+ new" accessibilityLabel="New session" onPress={choose} />
         </View>
         {!!error && <Text accessibilityLiveRegion="polite" style={[s.body, { color: c.red }]}>▲ {error}</Text>}
-        {loading && !sessions.length ? <ActivityIndicator color={c.accent} style={{ marginTop: 30 }} />
+        {loading && !sessions.length ? <AsciiAxe />
         : !sessions.length ? <View style={s.empty}>
+            <AsciiAxe />
             <Text style={s.emptyTitle}><Text style={s.caret}>❯ </Text>no sessions yet</Text>
             <Text style={s.body}>Start one to put an agent to work on {host || 'your computer'}. It keeps going when you leave.</Text>
           </View>
