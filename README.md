@@ -121,12 +121,13 @@ linked to the [Tiny Axe Expo project](https://expo.dev/accounts/lukehightower/pr
 Run `npx eas-cli@latest device:create` only when adding an unregistered phone.
 
 ```sh
-npx eas-cli@latest credentials:configure-build --platform ios --profile preview
-npx eas-cli@latest build --platform ios --profile preview --non-interactive
+npm run ios:preview
 ```
 
-Follow the Apple signing prompts in the terminal. Include your iPhone in
-the provisioning profile. Open the completed build from the
+The first build of a new app asks you to sign in to Apple so EAS can create
+its certificate and provisioning profile. Include your iPhone in the profile.
+Later builds reuse the stored credentials. EAS builds only committed code, so
+commit before building. Open the completed build from the
 [Expo builds page](https://expo.dev/accounts/lukehightower/projects/tiny-axe/builds)
 in Safari on that iPhone and tap **Install**. This profile bundles the JavaScript and runs
 without a Metro server. Live conversations still need the Mac bridge.

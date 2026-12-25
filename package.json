@@ -13,6 +13,7 @@
     "pretest:ui": "npm run prepare:voice",
     "start": "expo start --go",
     "ios": "expo run:ios --device",
+    "ios:preview": "npx --yes eas-cli@latest build --platform ios --profile preview",
     "web": "expo start --web",
     "bridge": "node bridge/main.ts",
     "typecheck": "tsc --noEmit",
