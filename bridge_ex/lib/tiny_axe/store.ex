@@ -95,6 +95,9 @@ defmodule TinyAxe.Store do
     # A message whose agent failed or was cut off, kept so it can be sent again.
     add_column(db, "sessions", "unsent", "TEXT")
 
+    add_column(db, "turns", "source_lines", "TEXT")
+    add_column(db, "dogears", "source_line", "INTEGER")
+
     {:ok, db}
   end
 
@@ -109,8 +112,11 @@ defmodule TinyAxe.Store do
         [[id, provider, cli, title, updated, state, pending, error, folder, created, archived, unsent]] ->
           turns =
             db
-            |> all("SELECT prompt, answer FROM turns WHERE session = ?1 ORDER BY n", [id])
-            |> Enum.map(fn [prompt, answer] -> %{prompt: prompt, answer: answer} end)
+            |> all("SELECT prompt, answer, source_lines FROM turns WHERE session = ?1 ORDER BY n", [id])
+            |> Enum.map(fn [prompt, answer, lines] ->
+              turn = %{prompt: prompt, answer: answer}
+              if lines, do: Map.put(turn, :sourceLines, JSON.decode!(lines)), else: turn
+            end)
 
           [[last]] = all(db, "SELECT COALESCE(MAX(n), 0) FROM turns WHERE session = ?1", [id])
 
@@ -137,7 +143,9 @@ defmodule TinyAxe.Store do
     reply =
       together(db, fn ->
         [[n]] = all(db, "SELECT COALESCE(MAX(n), 0) + 1 FROM turns WHERE session = ?1", [s.id])
-        run(db, "INSERT INTO turns (session, n, prompt, answer) VALUES (?1, ?2, ?3, ?4)", [s.id, n, turn.prompt, turn.answer])
+        lines = turn[:sourceLines] && JSON.encode!(turn.sourceLines)
+        run(db, "INSERT INTO turns (session, n, prompt, answer, source_lines) VALUES (?1, ?2, ?3, ?4, ?5)",
+          [s.id, n, turn.prompt, turn.answer, lines])
         run(db, "DELETE FROM turns WHERE session = ?1 AND n <= ?2", [s.id, n - @max_turns])
         save(db, s)
       end)
@@ -203,13 +211,13 @@ defmodule TinyAxe.Store do
   # A session's current name wins over the one saved with the dog ear.
   def handle_call(:dogears, _from, db) do
     rows = all(db, """
-    SELECT d.id, d.kind, d.text, s.id, COALESCE(s.title, d.title), d.provider, d.created, s.archived
+    SELECT d.id, d.kind, d.text, s.id, COALESCE(s.title, d.title), d.provider, d.created, s.archived, d.source_line
     FROM dogears d LEFT JOIN sessions s ON s.id = d.session ORDER BY d.pos, d.rowid
     """, [])
 
-    {:reply, Enum.map(rows, fn [id, kind, text, thread, title, provider, created, archived] ->
+    {:reply, Enum.map(rows, fn [id, kind, text, thread, title, provider, created, archived, line] ->
       %{id: id, kind: kind, text: text, thread: thread, title: title, provider: provider, created: created,
-        archived: archived != nil} end), db}
+        archived: archived != nil, sourceLine: line} end), db}
   end
 
   def handle_call({:add_dogear, d}, _from, db) do
@@ -224,9 +232,9 @@ defmodule TinyAxe.Store do
         {:reply, {:error, "You have #{@max_dogears} dog ears. Remove some first."}, db}
 
       true ->
-        run(db, "INSERT INTO dogears (id, kind, text, session, title, provider, created, pos) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+        run(db, "INSERT INTO dogears (id, kind, text, session, title, provider, created, pos, source_line) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
           [Base.encode16(:crypto.strong_rand_bytes(8), case: :lower), d.kind, d.text, d[:session], d[:title], d[:provider],
-           System.system_time(:millisecond), top - 1])
+           System.system_time(:millisecond), top - 1, d[:sourceLine]])
         {:reply, :ok, db}
     end
   end

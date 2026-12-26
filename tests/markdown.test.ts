@@ -80,3 +80,13 @@ test('dog ears copy as one outline', () => {
   assert.equal(outline([{ kind: 'heading', text: 'To do' }, { kind: 'clip', text: '- one\n- two ' }, { kind: 'clip', text: 'three' }]),
     '## To do\n\n- one\n- two\n\nthree');
 });
+
+test('an explanation keeps the exact code and note in a single dog-earable block', () => {
+  const block = ['~~~explain', 'src/app.ts', 'Guard the last item.', '', '  if (!items.length) return;', '~~~'].join('\n');
+  assert.deepEqual(readMarkdown(block), [{ source: block, block: {
+    kind: 'excerpt', path: 'src/app.ts', note: 'Guard the last item.', text: '  if (!items.length) return;',
+  } }]);
+  for (const incomplete of [block.slice(0, -3), block.replace('\n\n', '\n'), block.replace('Guard the last item.', '')]) {
+    assert.equal(parseMarkdown(incomplete)[0]?.kind, 'code');
+  }
+});

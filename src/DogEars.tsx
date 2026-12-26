@@ -97,7 +97,7 @@ export default function DogEars({ ask, host, feedback, onOpen, only, onAll }: Pr
               <Text numberOfLines={1} style={s.chat}>{item.title}</Text>
               <Text style={s.meta}>{stamp(item.created, Date.now(), true)}{item.thread ? ' ›' : ''}</Text>
             </Pressable>
-            <Markdown text={item.text} feedback={feedback} flush />
+            <Markdown text={item.text} sourceLines={item.sourceLine ? { [item.text]: item.sourceLine } : undefined} feedback={feedback} flush />
             <View style={s.foot}>
               <CopyButton text={item.text} name={'Copy: ' + name} onCopy={() => feedback('press')} />
               {tools}

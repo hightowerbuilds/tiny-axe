@@ -54,6 +54,48 @@ defmodule TinyAxe.ConversationTest do
     id
   end
 
+  test "a code explanation keeps the matched lines across edits, restart, history and dog ears", %{db: db} do
+    folder = Path.dirname(db)
+    path = Path.join(folder, "calc.ts")
+    File.write!(path, "// heading\r\n  return total;\r\n}\r\n")
+    block = "```explain\ncalc.ts\nKeep the running total.\n\n  return total;\n}\n```"
+    agent = fn _, _, _ -> {:ok, block, "cli"} end
+    api = bridge(agent, db)
+    project = Store.add_folder(api.ctx.store, folder)
+    %{"thread" => id} = request(api, %{kind: "chat", text: "Explain", folder: project.id, background: true})
+    settled(api, id)
+    assert [%{"answer" => ^block, "sourceLines" => %{^block => 2}}] = look(api, id)["turns"]
+    request(api, %{kind: "archive", thread: id})
+    File.write!(path, "changed\n")
+    stop_supervised!(api.name)
+    api = bridge(agent, db)
+    assert [%{"answer" => ^block, "sourceLines" => %{^block => 2}}] = look(api, id)["turns"]
+    request(api, %{kind: "dogear", thread: id, turn: 1, text: block})
+    assert [%{"text" => ^block, "sourceLine" => 2}] = request(api, %{kind: "dogears"})["dogears"]
+  end
+
+  test "only complete, unique, project-local excerpts get a line number", %{db: db} do
+    folder = Path.join(Path.dirname(db), "project")
+    File.mkdir!(folder)
+    path = Path.join(folder, "a.ts")
+    File.write!(path, "x\nx\nx\n   y 🌲")
+    outside = Path.join(Path.dirname(db), "outside")
+    File.write!(outside, "other")
+    File.ln_s!(outside, Path.join(folder, "link"))
+    File.ln_s!(Path.dirname(db), Path.join(folder, "parent"))
+    block = fn path, quote -> "~~~explain\n#{path}\nA note.\n\n#{quote}\n~~~" end
+    exact = block.("a.ts", "   y 🌲")
+    assert TinyAxe.Excerpts.source_lines(exact, folder) == %{exact => 4}
+    dotted = block.("./a.ts", "   y 🌲")
+    assert TinyAxe.Excerpts.source_lines(dotted, folder) == %{dotted => 4}
+    assert TinyAxe.Excerpts.source_lines(exact, nil) == %{}
+    for text <- [block.("a.ts", "x\nx"), block.("a.ts", "y 🌲"), block.("../outside", "other"),
+                 block.("parent/outside", "other"), block.(outside, "other"), block.("link", "other"),
+                 block.("missing", "a"), String.trim_trailing(exact, "~~~"), "```md\n#{exact}\n```"] do
+      assert TinyAxe.Excerpts.source_lines(text, folder) == %{}
+    end
+  end
+
   test "a follow-up that failed can still be sent after leaving the chat", %{db: db} do
     agent = fn "broken" <> _, _, _ -> {:error, "private"}; text, _, _ -> {:ok, "Re: " <> text, "cli"} end
     api = bridge(agent, db)

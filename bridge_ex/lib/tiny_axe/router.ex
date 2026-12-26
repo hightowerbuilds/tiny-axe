@@ -114,11 +114,12 @@ defmodule TinyAxe.Router do
   # Dog ears. Every change answers with the whole list, so the phone never has to guess.
   defp dispatch(ctx, %{"kind" => "dogears"}), do: dogears(ctx)
 
-  defp dispatch(ctx, %{"kind" => "dogear", "thread" => thread, "text" => text}) when is_binary(text) do
+  defp dispatch(ctx, %{"kind" => "dogear", "thread" => thread, "text" => text} = body) when is_binary(text) do
     with true <- (String.trim(text) != "" and String.length(text) <= @max_dogear) or {:error, "That piece is too long to dog-ear."},
          pid when is_pid(pid) <- Sessions.find(ctx, thread),
          %{} = s <- safe(fn -> Session.info(pid) end),
-         :ok <- TinyAxe.Store.add_dogear(ctx.store, %{kind: "clip", text: text, session: s.id, title: s.title, provider: s.provider}) do
+         line = excerpt_line(s, body["turn"], text),
+         :ok <- TinyAxe.Store.add_dogear(ctx.store, %{kind: "clip", text: text, session: s.id, title: s.title, provider: s.provider, sourceLine: line}) do
       dogears(ctx)
     else
       {:error, message} -> error(message)
@@ -364,6 +365,12 @@ defmodule TinyAxe.Router do
   # Never cuts a character in half.
   defp back(text, at), do: if(boundary?(text, at), do: at, else: back(text, at - 1))
   defp boundary?(text, at), do: at in [0, byte_size(text)] or Bitwise.band(:binary.at(text, at), 0xC0) != 0x80
+
+  defp excerpt_line(s, turn, text) when is_integer(turn) do
+    first = s.last - length(s.turns) + 1
+    if turn >= first and turn <= s.last, do: get_in(Enum.at(s.turns, turn - first), [:sourceLines, text])
+  end
+  defp excerpt_line(_, _, _), do: nil
 
   defp dogears(ctx) do
     list = for d <- TinyAxe.Store.dogears(ctx.store), do: Map.reject(d, fn {_, v} -> v in [nil, false] end)

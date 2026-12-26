@@ -7,6 +7,7 @@ export type Block =
   | { kind: 'heading'; level: number; spans: Span[] }
   | { kind: 'paragraph'; spans: Span[] }
   | { kind: 'list'; items: Item[] }
+  | { kind: 'excerpt'; path: string; note: string; text: string }
   | { kind: 'code'; lang: string; text: string }
   | { kind: 'quote'; spans: Span[] }
   | { kind: 'table'; head: string[]; rows: string[][] }
@@ -45,7 +46,12 @@ export function readMarkdown(source: string): { block: Block; source: string }[]
       flush();
       const body: string[] = [];
       while (++i < lines.length && !lines[i]!.trimStart().startsWith(fence[1]!)) body.push(lines[i]!);
-      add({ kind: 'code', lang: fence[2] ?? '', text: body.join('\n') });
+      const [path, note, separator, ...quoted] = fence[2] === 'explain' ? body : [];
+      if (i < lines.length && path?.trim() && note?.trim() && separator === '' && quoted.some(line => line.trim())) {
+        add({ kind: 'excerpt', path, note, text: quoted.join('\n') });
+      } else {
+        add({ kind: 'code', lang: fence[2] ?? '', text: body.join('\n') });
+      }
       continue;
     }
     if (!line.trim()) { flush(); continue; }

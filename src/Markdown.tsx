@@ -2,8 +2,8 @@ import React, { useMemo, useRef } from 'react';
 import { Linking, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Axe from './Axe';
 import { chromeUrl } from './links';
-import { readMarkdown, tableLines, type Block, type Span } from './parseMarkdown';
-import { CopyButton } from './Term';
+import { parseInline, readMarkdown, tableLines, type Block, type Span } from './parseMarkdown';
+import { Button, CopyButton } from './Term';
 import { colors as c, fonts as f, type Feedback } from './theme';
 
 // Links open in Chrome on the iPhone, or in the default browser when Chrome isn't installed.
@@ -18,6 +18,8 @@ async function openLink(url: string) {
 export type Box = React.ComponentRef<typeof View>;
 type Props = {
   text: string;
+  sourceLines?: Record<string, number>;
+  onAsk?: (excerpt: string) => void;
   feedback?: (kind: Feedback) => void;
   // With onAxe, each piece has an axe beside it; saved says which ones are dog-eared.
   onAxe?: (source: string) => void;
@@ -30,7 +32,7 @@ type Props = {
 };
 
 // Draws an agent's Markdown reply in the app's terminal style.
-export default function Markdown({ text, feedback, onAxe, saved, find, onFound, flush }: Props) {
+export default function Markdown({ text, sourceLines, onAsk, feedback, onAxe, saved, find, onFound, flush }: Props) {
   const pieces = useMemo(() => readMarkdown(text), [text]);
   const found = useRef<Box>(null);
   const target = find ? pieces.findIndex(p => p.source === find) : -1;
@@ -46,14 +48,37 @@ export default function Markdown({ text, feedback, onAxe, saved, find, onFound, 
             hitSlop={{ left: 15, right: 3, top: 5, bottom: 5 }} style={({ pressed }) => [s.axe, pressed && { opacity: 0.5 }]}>
             <Axe on={on} />
           </Pressable>}
-          <Piece block={block} feedback={feedback} />
+          {block.kind === 'excerpt'
+            ? <Excerpt block={block} first={sourceLines?.[source]} onAsk={onAsk} feedback={feedback} />
+            : <Piece block={block} feedback={feedback} />}
         </View>;
       })}
     </View>
   );
 }
 
-function Piece({ block, feedback }: { block: Block; feedback?: (kind: Feedback) => void }) {
+function Excerpt({ block, first, onAsk, feedback }: {
+  block: Extract<Block, { kind: 'excerpt' }>; first?: number; onAsk?: Props['onAsk']; feedback?: Props['feedback'];
+}) {
+  const lines = block.text.split('\n');
+  const last = first && first + lines.length - 1;
+  const location = first ? `${block.path}:${first}${last === first ? '' : '–' + last}` : block.path;
+  return <View style={s.excerpt}>
+    <View style={s.codeHead}>
+      <Text selectable style={[s.path, s.flex]}>{location}</Text>
+      <CopyButton text={block.text} name={'Copy code from ' + block.path} onCopy={() => feedback?.('press')} />
+    </View>
+    <Text style={s.caption}>{first ? 'Matched in project at reply time' : 'Agent excerpt · location unverified'}</Text>
+    <ScrollView horizontal style={s.highlight}>
+      <Text selectable style={s.codeText}>{block.text}</Text>
+    </ScrollView>
+    <Text selectable style={s.text}><Inline spans={parseInline(block.note)} /></Text>
+    {onAsk && <Button label="ask about these lines" accessibilityLabel="Ask about these lines" style={s.ask}
+      onPress={() => onAsk(`About ${location} in your reply:\n\n${block.text}\n\n`)} />}
+  </View>;
+}
+
+function Piece({ block, feedback }: { block: Exclude<Block, { kind: 'excerpt' }>; feedback?: (kind: Feedback) => void }) {
   switch (block.kind) {
     case 'heading':
       return <Text selectable accessibilityRole="header"
@@ -132,6 +157,11 @@ const s = StyleSheet.create({
   item: { flexDirection: 'row', gap: 8 },
   marker: { color: c.accent, minWidth: 12 },
   code: { backgroundColor: c.frame, borderColor: c.line, borderWidth: 1, borderRadius: 6, paddingHorizontal: 12, paddingVertical: 10 },
+  excerpt: { borderColor: c.line, borderWidth: 1, borderRadius: 6, padding: 12, gap: 6, backgroundColor: c.panel },
+  path: { fontFamily: f.medium, fontSize: 12, color: c.text },
+  caption: { fontFamily: f.regular, fontSize: 11, color: c.muted },
+  highlight: { backgroundColor: c.frame, borderLeftWidth: 3, borderLeftColor: c.accent, padding: 8 },
+  ask: { alignSelf: 'flex-start', marginTop: 4 },
   codeHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 },
   lang: { fontFamily: f.medium, fontSize: 12, color: c.muted },
   codeText: { fontFamily: f.regular, fontSize: 12.5, lineHeight: 19, color: c.text },

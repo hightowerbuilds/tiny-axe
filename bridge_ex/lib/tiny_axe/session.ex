@@ -213,7 +213,9 @@ defmodule TinyAxe.Session do
     cond do
       match?({:ok, _, _}, result) ->
         {:ok, text, cli} = result
+        source_lines = TinyAxe.Excerpts.source_lines(text, job.folder)
         turn = %{prompt: job.text, answer: text}
+        turn = if map_size(source_lines) > 0, do: Map.put(turn, :sourceLines, source_lines), else: turn
         # A phone that waited for the answer has already seen it, so it isn't left "done".
         done = %{s.session | cli: cli, turns: Enum.take(s.session.turns ++ [turn], -@max_turns), last: s.session.last + 1,
           state: if(waited, do: "idle", else: "done"), pending: nil, updated: now()}

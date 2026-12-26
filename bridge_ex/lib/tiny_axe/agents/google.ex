@@ -28,7 +28,7 @@ defmodule TinyAxe.Agents.Google do
   def run(prompt, cli, session, opts \\ %{})
 
   def run(prompt, cli, session, %{folder: folder} = opts) when is_binary(folder) do
-    turn = %{prompt: Phone.first(prompt, cli), cli: cli, folder: folder}
+    turn = %{prompt: Phone.with_note(prompt), cli: cli, folder: folder}
 
     Runner.run(%{exe: Runner.find("agy"), args: ["acp"], rpc: true, cd: folder, timeout: Runner.folder_timeout(opts[:full] == true),
       handle: &acp(&1, &2, turn), finish: &acp_finish/2,

@@ -177,20 +177,25 @@ export default function Session({ ask, session, haptics, roomy, onBack, onClosed
 
   const turns = chat.turns;
   const saved = useMemo(() => new Set(dogears?.filter(d => d.kind === 'clip' && d.thread === thread.current).map(d => d.text)), [dogears, turns]);
-  async function axe(source: string) {
+  async function axe(source: string, turn: number) {
     const id = thread.current;
     if (!id || axing.current) return;
     axing.current = true;
     feedback('press');
     const old = dogears?.find(d => d.thread === id && d.text === source);
     try {
-      const reply = await ask(old ? { kind: 'undogear', id: old.id } : { kind: 'dogear', thread: id, text: source });
+      const reply = await ask(old ? { kind: 'undogear', id: old.id } : { kind: 'dogear', thread: id, text: source, turn });
       if (alive.current && reply?.kind === 'dogears') setDogears(reply.dogears);
     } catch (err) {
       if (alive.current) report(err instanceof Error ? err.message : 'Couldn’t save that dog ear.');
     } finally {
       axing.current = false;
     }
+  }
+  function askAbout(excerpt: string) {
+    feedback('press');
+    setDraft(old => old ? old + '\n\n' + excerpt : excerpt);
+    input.current?.focus();
   }
   function showPiece(piece: Box) {
     if (content.current) piece.measureLayout(content.current, (_x, y) => list.current?.scrollTo({ y: Math.max(0, y - 40), animated: false }), () => undefined);
@@ -399,8 +404,8 @@ export default function Session({ ask, session, haptics, roomy, onBack, onClosed
             </View>}
             {turns.map((turn, i) => <View key={chat.first + i} style={s.turn}>
               <Text selectable style={s.prompt}><Text style={{ color: c.accent }}>❯ </Text>{turn.prompt}</Text>
-              <Markdown text={turn.answer} feedback={feedback} saved={saved} find={find} onFound={showPiece}
-                onAxe={dogears && thread.current ? source => void axe(source) : undefined} />
+              <Markdown text={turn.answer} sourceLines={turn.sourceLines} onAsk={archived || busy ? undefined : askAbout} feedback={feedback} saved={saved} find={find} onFound={showPiece}
+                onAxe={dogears && thread.current ? source => void axe(source, chat.first + i) : undefined} />
               <View style={s.copyReply}><CopyButton text={turn.answer} label="copy reply" name="Copy reply" onCopy={() => feedback('press')} /></View>
             </View>)}
             {pending ? <View style={s.turn}>

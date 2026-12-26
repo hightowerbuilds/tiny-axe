@@ -513,6 +513,28 @@ test('code and text to copy have copy buttons, and web addresses are links', asy
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('Dear Sam, the roof is done.');
 });
 
+test('a project excerpt shows its saved location and fills a follow-up with the quoted lines', async ({ page }) => {
+  test.skip(!elixir, 'Requires a project session.');
+  const code = await startBridge(page, 'Test Mac', true);
+  const project = join(homes[homes.length - 1]!, 'garden');
+  const quote = '  return total;';
+  writeFileSync(join(project, 'calc.ts'), ['function sum() {', quote, '}'].join('\n'));
+  await page.goto('/');
+  await pair(page, code);
+  await page.getByRole('button', { name: 'New session' }).tap();
+  await page.getByRole('button', { name: 'Claude', exact: true }).tap();
+  await page.getByLabel('Work in garden').tap();
+  const block = ['~~~explain', 'calc.ts', 'Return the accumulated total.', '', quote, '~~~'].join('\n');
+  // The stand-in agent echoes the prompt as its reply.
+  await say(page, 'Sum\n\n' + block);
+  await expect(page.getByText('calc.ts:2', { exact: true })).toBeVisible();
+  await expect(page.getByText('Return the accumulated total.', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Copy code from calc.ts' }).tap();
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(quote);
+  await page.getByRole('button', { name: 'Ask about these lines' }).tap();
+  await expect(page.getByLabel('Message Claude')).toHaveValue('About calc.ts:2 in your reply:\n\n' + quote + '\n\n');
+});
+
 test('choose any folder in the home folder, with full access, and the agent works without asking', async ({ page }) => {
   test.skip(!elixir, 'Only the Elixir bridge has project folders.');
   const root = mkdtempSync(join(homedir(), 'tiny-axe-ui-'));

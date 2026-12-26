@@ -21,6 +21,12 @@ the pieces in order, copy one or all of them as an outline, or open the chat at
 that piece. The axe beside a chat's message box counts its dog ears and opens just those. Code and text meant for copying have a **copy** button, and links open in Chrome
 (or your default browser if Chrome isn't installed).
 
+**Code explanations.** In a project session, ask an agent to explain a few lines of code.
+Its reply can include a highlighted excerpt with a note underneath. A file and line number
+show where the bridge matched the code when the reply finished. If it can’t find a unique
+match, the excerpt is labelled unverified. Tap **ask about these lines** to quote the code
+in a follow-up, or tap the axe to save the excerpt and note together.
+
 ## Develop with hot reload
 
 `npm run dev` starts Metro for Expo Go. Every save reloads the app on the

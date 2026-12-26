@@ -29,7 +29,7 @@ defmodule TinyAxe.Agents.Codex do
   def run(prompt, cli, session, opts \\ %{})
 
   def run(prompt, cli, session, %{folder: folder} = opts) when is_binary(folder) do
-    turn = %{prompt: Phone.first(prompt, cli), cli: cli, folder: folder, full: opts[:full] == true}
+    turn = %{prompt: Phone.with_note(prompt), cli: cli, folder: folder, full: opts[:full] == true}
 
     Runner.run(%{exe: Runner.find("codex"), args: ["app-server"], rpc: true, cd: folder,
       timeout: Runner.folder_timeout(turn.full), handle: &server(&1, &2, turn), finish: &finish/2,

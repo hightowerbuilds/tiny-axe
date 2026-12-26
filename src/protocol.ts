@@ -7,7 +7,8 @@ export type ProviderId = 'claude' | 'codex' | 'gemini';
 export const PROVIDERS: { id: ProviderId; name: string }[] = [
   { id: 'claude', name: 'Claude' }, { id: 'codex', name: 'Codex' }, { id: 'gemini', name: 'Gemini' },
 ];
-export type Turn = { prompt: string; answer: string };
+// The bridge records the starting file line for each exact, verified Markdown excerpt.
+export type Turn = { prompt: string; answer: string; sourceLines?: Record<string, number> };
 // What the bridge knows about each agent CLI. It never reads or forwards their tokens.
 export type ProviderStatus = {
   id: ProviderId; installed: boolean; signedIn: boolean; chat: boolean; detail: string;
@@ -34,7 +35,7 @@ export type Approval = { call: string; tool: string; summary: string; detail: st
 // there again. thread is left out once that session is gone; archived means it is in History.
 export type DogEar = {
   id: string; kind: 'clip' | 'heading'; text: string; created: number;
-  thread?: string; title?: string; provider?: ProviderId; archived?: boolean;
+  thread?: string; title?: string; provider?: ProviderId; archived?: boolean; sourceLine?: number;
 };
 export type Request =
   | { kind: 'ping' }
@@ -61,7 +62,7 @@ export type Request =
   | { kind: 'rename'; thread: string; title: string }
   // Dog ears: every change answers with the whole list.
   | { kind: 'dogears' }
-  | { kind: 'dogear'; thread: string; text: string }
+  | { kind: 'dogear'; thread: string; text: string; turn?: number }
   | { kind: 'dogear-heading'; text: string }
   | { kind: 'undogear'; id: string }
   | { kind: 'order-dogears'; ids: string[] }
