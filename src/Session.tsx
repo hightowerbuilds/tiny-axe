@@ -1,9 +1,9 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ActivityIndicator, Keyboard, KeyboardAvoidingView, LayoutAnimation, Platform, Pressable, ScrollView, StyleSheet, Text,
+  ActivityIndicator, Keyboard, LayoutAnimation, Pressable, ScrollView, StyleSheet, Text,
   TextInput, View,
 } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import AboveKeyboard from './AboveKeyboard';
 import Axe from './Axe';
 import Markdown, { type Box } from './Markdown';
 import { confirmOwner } from './owner';
@@ -32,7 +32,6 @@ type Props = {
 const POLL_MS = 1000;
 
 export default function Session({ ask, session, haptics, roomy, onBack, onClosed, onDogEars }: Props) {
-  const insets = useSafeAreaInsets();
   const [draft, setDraft] = useState('');
   // What the phone has of the chat; the refs hold the same, for asking only for what is missing.
   const [chat, setChat] = useState(EMPTY);
@@ -42,6 +41,7 @@ export default function Session({ ask, session, haptics, roomy, onBack, onClosed
   const [fetching, setFetching] = useState(false);
   // Where the list is, to stay put when earlier messages appear above.
   const scroll = useRef({ y: 0, height: 0, hold: false });
+  const shown = useRef(0);
   // null while an existing session's history is still loading.
   const [state, setStateValue] = useState<SessionState | null>(session.id ? null : 'idle');
   const [pending, setPending] = useState('');
@@ -350,8 +350,7 @@ export default function Session({ ask, session, haptics, roomy, onBack, onClosed
   </Pressable>;
 
   return (
-    <KeyboardAvoidingView style={s.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      keyboardVerticalOffset={-insets.bottom}>
+    <AboveKeyboard style={s.flex}>
       <View style={s.header}>
         <View style={s.bar}>
           <Pressable accessibilityRole="button" accessibilityLabel={'Back to ' + back} hitSlop={10}
@@ -390,6 +389,13 @@ export default function Session({ ask, session, haptics, roomy, onBack, onClosed
         {state === null ? <View style={s.hero}><ActivityIndicator color={c.accent} /></View>
         : <ScrollView ref={list} contentContainerStyle={[s.messages, roomy && s.column]}
             onScroll={e => { scroll.current.y = e.nativeEvent.contentOffset.y; }} scrollEventThrottle={32}
+            // When the keyboard takes some of the space, what was just above the message box stays there.
+            onLayout={e => {
+              const { height } = e.nativeEvent.layout;
+              const less = shown.current - height;
+              shown.current = height;
+              if (roomy && less > 0) list.current?.scrollTo({ y: scroll.current.y + less, animated: false });
+            }}
             onContentSizeChange={(_w, height) => {
               const { y, height: before, hold } = scroll.current;
               scroll.current = { y, height, hold: false };
@@ -464,7 +470,7 @@ export default function Session({ ask, session, haptics, roomy, onBack, onClosed
             disabled={!canSend} busy={sending} onTouch={() => feedback('press')} onPress={() => void send()} />
         </View>
       </View>}
-    </KeyboardAvoidingView>
+    </AboveKeyboard>
   );
 }
 
@@ -539,6 +545,6 @@ const s = StyleSheet.create({  flex: { flex: 1 },
     paddingTop: 8, paddingBottom: 8, outlineWidth: 0 },
   inputOpen: { maxHeight: undefined, fontSize: 17, lineHeight: 25, textAlignVertical: 'top' },
   actions: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  actionsOpen: { justifyContent: 'space-between', marginTop: 'auto', marginBottom: 20 },
+  actionsOpen: { justifyContent: 'space-between', marginTop: 'auto' },
   over: { fontFamily: f.medium, fontSize: 12, color: c.red },
 });
