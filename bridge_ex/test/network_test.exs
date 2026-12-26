@@ -1,5 +1,6 @@
 defmodule TinyAxe.NetworkTest do
-  use ExUnit.Case, async: true
+  # On its own: it gives up a port and takes it again, and another test could get it in between.
+  use ExUnit.Case, async: false
   alias TinyAxe.{Bridge, Client, Network, Sessions}
 
   @key String.duplicate("c", 64)
