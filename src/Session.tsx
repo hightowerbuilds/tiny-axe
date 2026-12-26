@@ -9,7 +9,7 @@ import Markdown, { type Box } from './Markdown';
 import { confirmOwner } from './owner';
 import Thinking from './Thinking';
 import { colors as c, fonts as f, vibrate, type Feedback } from './theme';
-import { MAX_PROMPT, type Approval, type DogEar, type SessionState } from './protocol';
+import { MAX_PROMPT, type Approval, type DogEar, type Queued, type SessionState } from './protocol';
 import { providerColor, providerName, type Ask, type OpenSession } from './sessions';
 import { stamp } from './time';
 import { earlier, EMPTY, last, newer, SILENT, written, type Transcript } from './transcript';
@@ -50,6 +50,13 @@ export default function Session({ ask, session, haptics, roomy, onBack, onClosed
   const [approval, setApproval] = useState<Approval | null>(null);
   const [answering, setAnswering] = useState(false);
   const [unconfirmed, setUnconfirmed] = useState(false);
+  // Messages waiting their turn on the computer, and whether they wait for you to say so.
+  // null until a bridge that can queue them says what waits.
+  const [queue, setQueue] = useState<Queued[] | null>(null);
+  const [held, setHeld] = useState(false);
+  // A message the agent failed on while you were writing another.
+  const [left, setLeft] = useState('');
+  const [changing, setChanging] = useState(false);
   // What the agent has done so far this turn ("read README.md", "run npm test").
   const [steps, setSteps] = useState<string[]>([]);
   const [allSteps, setAllSteps] = useState(false);
@@ -75,18 +82,23 @@ export default function Session({ ask, session, haptics, roomy, onBack, onClosed
   const writing = typing && !roomy;
   const thread = useRef(session.id);
   const current = useRef(state);
+  // Whether more is coming, so the phone keeps checking.
+  const following = useRef(false);
   const alive = useRef(true);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const lastPrompt = useRef('');
   // Whether a message that failed was already put back in the box, so clearing it sticks.
   const returned = useRef(false);
+  const draftNow = useRef('');
+  draftNow.current = draft;
   const list = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const input = useRef<React.ComponentRef<typeof TextInput>>(null);
 
   const feedback = (kind: Feedback) => { if (haptics) vibrate(kind); };
   const report = (message: string) => { setError(message); feedback('error'); };
   const working = state === 'working';
-  const busy = sending || working || state === null;
+  const waiting = !!queue?.length;
+  const busy = sending || state === null || (working && !queue);
   const canSend = !busy && !!draft.trim() && draft.length <= MAX_PROMPT;
   const agent = providerName(session.provider);
 
@@ -122,6 +134,10 @@ export default function Session({ ask, session, haptics, roomy, onBack, onClosed
       setPending(reply.pending ?? '');
       setPartial(live.current.text);
       setSteps(reply.state === 'working' ? reply.steps ?? [] : []);
+      const more = reply.state === 'working' || (!!reply.queue?.length && !reply.held);
+      following.current = more;
+      setQueue(reply.queue ?? null);
+      setHeld(!!reply.held);
       const asking = reply.state === 'working' ? reply.approval ?? null : null;
       setApproval(old => {
         if (asking && asking.call !== old?.call) { feedback('tick'); setUnconfirmed(false); }
@@ -138,17 +154,18 @@ export default function Session({ ask, session, haptics, roomy, onBack, onClosed
       const unsent = reply.unsent ?? (reply.error ? lastPrompt.current : '');
       if (unsent && !returned.current) {
         returned.current = true;
-        setDraft(old => old || unsent);
-      }
+        if (draftNow.current) setLeft(unsent);
+        else setDraft(unsent);
+      } else if (!unsent && reply.state === 'working') returned.current = false;
       // Now that it is on the screen. If this gets lost, the list shows it as new once more.
       if (reply.last !== undefined && reply.updated && (reply.state === 'done' || reply.state === 'failed')) {
         ask({ kind: 'seen', thread: id, updated: reply.updated }).catch(() => undefined);
       }
-      if (reply.state === 'working') timer.current = setTimeout(() => void load(id), POLL_MS);
+      if (more) timer.current = setTimeout(() => void load(id), POLL_MS);
     } catch (err) {
       if (!alive.current || mine !== loads.current) return;
       report(err instanceof Error ? err.message : 'Couldn’t reach your computer.');
-      if (was === 'working') timer.current = setTimeout(() => void load(id), POLL_MS * 2);
+      if (following.current) timer.current = setTimeout(() => void load(id), POLL_MS * 2);
       else if (was === null) setState('idle');
     }
   }
@@ -212,17 +229,18 @@ export default function Session({ ask, session, haptics, roomy, onBack, onClosed
     if (!canSend || sending) return;
     const text = draft.trim();
     lastPrompt.current = text;
-    returned.current = false;
     setFind(undefined);
     clearHints();
     setSending(true);
     Keyboard.dismiss();
     try {
       const reply = await ask({ kind: 'chat', text, thread: thread.current, provider: session.provider, background: true,
-        folder: thread.current ? undefined : session.folderId });
+        folder: thread.current ? undefined : session.folderId, queue: working || (waiting && !held) ? 'next' : 'now' });
       if (!alive.current || !reply) return;
       if (reply.kind === 'started') {
         thread.current = reply.thread;
+        returned.current = false;
+        following.current = true;
         setPending(text);
         setPartial('');
         live.current = SILENT;
@@ -230,6 +248,10 @@ export default function Session({ ask, session, haptics, roomy, onBack, onClosed
         setAllSteps(false);
         setState('working');
         timer.current = setTimeout(() => void load(reply.thread), POLL_MS / 2);
+      } else if (reply.kind === 'queued') {
+        thread.current = reply.thread;
+        following.current = true;
+        void load(reply.thread);
       } else if (reply.kind === 'answer') {
         // An older bridge answers right away instead of working in the background.
         thread.current = reply.thread;
@@ -261,6 +283,40 @@ export default function Session({ ask, session, haptics, roomy, onBack, onClosed
       if (alive.current) report(err instanceof Error ? err.message : 'Couldn’t reach your computer.');
     } finally {
       if (alive.current) setAnswering(false);
+    }
+  }
+  // Takes a waiting message off the computer's list: back into the box to change it, or away.
+  async function takeBack(item: Queued, edit: boolean) {
+    const id = thread.current;
+    if (!id || changing) return;
+    feedback('press');
+    setChanging(true);
+    try {
+      const reply = await ask({ kind: 'unqueue', thread: id, id: item.id });
+      if (alive.current && edit && reply?.kind === 'unqueued') putBack(reply.text);
+    } catch (err) {
+      if (alive.current) report(err instanceof Error ? err.message : 'Couldn’t change that message.');
+    } finally {
+      if (alive.current) { setChanging(false); void load(id); }
+    }
+  }
+  function putBack(text: string) {
+    setDraft(old => old.trim() ? old + '\n\n' + text : text);
+    input.current?.focus();
+  }
+  async function resume() {
+    const id = thread.current;
+    if (!id || changing) return;
+    feedback('press');
+    setChanging(true);
+    clearHints();
+    try {
+      await ask({ kind: 'resume', thread: id });
+      following.current = true;
+    } catch (err) {
+      if (alive.current) report(err instanceof Error ? err.message : 'Couldn’t reach your computer.');
+    } finally {
+      if (alive.current) { setChanging(false); void load(id); }
     }
   }
   async function stop() {
@@ -438,6 +494,19 @@ export default function Session({ ask, session, haptics, roomy, onBack, onClosed
                 <Thinking />
               </>}
             </View> : null}
+            {!!left && <View style={s.queue}>
+              <Text style={s.sub}><Text style={{ color: c.red }}>▲ </Text>{agent.toLowerCase()} couldn’t answer this one</Text>
+              <Waiting text={left} disabled={false} onEdit={() => { feedback('press'); putBack(left); setLeft(''); }}
+                onRemove={() => { feedback('press'); setLeft(''); }} />
+            </View>}
+            {waiting && <View accessibilityLabel="Messages waiting" style={s.queue}>
+              <Text style={s.sub}>{held ? <><Text style={{ color: c.amber }}>▲ </Text>{queue!.length} on hold, not sent yet</>
+                : working ? `up next · ${queue!.length}` : 'waiting for another agent to finish'}</Text>
+              {queue!.map(item => <Waiting key={item.id} text={item.text} disabled={changing || archived}
+                onEdit={() => void takeBack(item, true)} onRemove={() => void takeBack(item, false)} />)}
+              {held && !archived && <Button label={queue!.length === 1 ? 'send it' : 'send them'} tone="accent" accessibilityLabel="Send waiting messages"
+                disabled={changing} style={{ alignSelf: 'flex-start' }} onPress={() => void resume()} />}
+            </View>}
             </View>
           </ScrollView>}
       </View>}
@@ -459,19 +528,28 @@ export default function Session({ ask, session, haptics, roomy, onBack, onClosed
           ref={input} onFocus={() => slide(true)}
           // Wait a beat, so a tap on Send lands before the box moves back down.
           onBlur={() => setTimeout(() => { if (alive.current && !input.current?.isFocused()) slide(false); }, 120)}
-          multiline editable={!sending} scrollEnabled={writing || roomy} placeholder={'message ' + agent.toLowerCase()}
+          multiline editable={!sending} scrollEnabled={writing || roomy} placeholder={(working && queue ? 'queue for ' : 'message ') + agent.toLowerCase()}
           placeholderTextColor={c.faint} selectionColor={c.accent} keyboardAppearance="dark"
           accessibilityLabel={'Message ' + agent} style={[s.input, roomy && { maxHeight: 220 }, writing && s.inputOpen]} />
         <View style={[s.actions, writing && s.actionsOpen]}>
           {writing && <KeyButton label="done" accessibilityLabel="Hide keyboard"
             onTouch={() => feedback('press')} onPress={() => Keyboard.dismiss()} />}
           {draft.length > MAX_PROMPT && <Text style={s.over}>{draft.length.toLocaleString()} / 12,000</Text>}
-          <KeyButton label="send" tone="accent" small={!writing} accessibilityLabel="Send"
+          <KeyButton label={working && queue ? 'queue' : 'send'} tone="accent" small={!writing} accessibilityLabel="Send"
             disabled={!canSend} busy={sending} onTouch={() => feedback('press')} onPress={() => void send()} />
         </View>
       </View>}
     </AboveKeyboard>
   );
+}
+
+// A message that wasn't sent yet, to change or drop.
+function Waiting({ text, disabled, onEdit, onRemove }: { text: string; disabled: boolean; onEdit: () => void; onRemove: () => void }) {
+  return <View style={s.waiting}>
+    <Text numberOfLines={3} style={[s.prompt, s.flex, { color: c.soft }]}><Text style={{ color: c.faint }}>❯ </Text>{text}</Text>
+    <Button label="edit" accessibilityLabel={'Edit waiting message: ' + text} disabled={disabled} style={s.small} onPress={onEdit} />
+    <Button label="✕" accessibilityLabel={'Remove waiting message: ' + text} disabled={disabled} style={s.small} onPress={onRemove} />
+  </View>;
 }
 
 // The last few things the agent did, newest last; the rest behind "earlier".
@@ -522,6 +600,9 @@ const s = StyleSheet.create({  flex: { flex: 1 },
   earlier: { flexDirection: 'row', justifyContent: 'center' },
   copyReply: { flexDirection: 'row', paddingLeft: 17 },
   turn: { gap: 8 },
+  queue: { gap: 8, borderLeftWidth: 2, borderLeftColor: c.line, paddingLeft: 12 },
+  waiting: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  small: { minHeight: 34, paddingHorizontal: 10 },
   prompt: { fontFamily: f.medium, fontSize: 14, lineHeight: 21, color: c.text },
   ask: { marginLeft: 17, borderWidth: 1, borderColor: c.amber, borderRadius: 8, padding: 12, gap: 8, backgroundColor: c.panel },
   askHead: { fontFamily: f.strong, fontSize: 14, color: c.text },

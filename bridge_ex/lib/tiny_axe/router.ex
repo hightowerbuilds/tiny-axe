@@ -15,6 +15,8 @@ defmodule TinyAxe.Router do
   # The most conversation one answer carries, in bytes of JSON (twice that once sealed). A single
   # longer turn still goes, alone. Kept well under the relay's limit and quick on a slow connection.
   @page 120_000
+  # How much of each waiting message the phone is shown; taking one out gives all of it.
+  @glimpse 300
 
   @impl true
   def init(name), do: name
@@ -75,7 +77,7 @@ defmodule TinyAxe.Router do
 
   defp dispatch(ctx, %{"kind" => "ping"}),
     do: %{kind: "ready", host: ctx.host,
-      features: ["sessions", "providers", "background", "folders", "approvals", "history", "rename", "dogears", "browse", "activity"]}
+      features: ["sessions", "providers", "background", "folders", "approvals", "history", "rename", "dogears", "browse", "activity", "queue"]}
       |> Map.merge(TinyAxe.Network.about(ctx.name))
       |> maybe(:relay, TinyAxe.Relay.for_phones(ctx.name))
 
@@ -247,6 +249,7 @@ defmodule TinyAxe.Router do
       |> Map.merge(if paged, do: written(s, body["live"]), else: %{})
       |> maybe(:partial, if(not paged and s.partial != "", do: s.partial))
       |> maybe(:unsent, s[:unsent])
+      |> Map.merge(if paged, do: %{queue: Enum.map(s.queue, &glimpse/1), held: s.held}, else: %{})
       |> maybe(:error, s.error)
     else
       _ -> error(Sessions.expired())
@@ -272,6 +275,28 @@ defmodule TinyAxe.Router do
     end
   end
 
+  # Takes a waiting message back, to change it or drop it.
+  defp dispatch(ctx, %{"kind" => "unqueue", "thread" => thread, "id" => id}) when is_binary(id) do
+    with pid when is_pid(pid) <- Sessions.find(ctx, thread),
+         {:ok, text} <- safe(fn -> Session.unqueue(pid, id) end) do
+      %{kind: "unqueued", thread: thread, text: text}
+    else
+      :gone -> error("That message was already sent or removed.")
+      _ -> error(Sessions.expired())
+    end
+  end
+
+  # Sends the messages that were held after a failure, a stop or a restart.
+  defp dispatch(ctx, %{"kind" => "resume", "thread" => thread}) do
+    with pid when is_pid(pid) <- Sessions.find(ctx, thread),
+         :ok <- safe(fn -> Session.resume(pid) end) do
+      Sessions.next(ctx)
+      %{kind: "resumed", thread: thread}
+    else
+      _ -> error(Sessions.expired())
+    end
+  end
+
   defp dispatch(ctx, %{"kind" => "stop", "thread" => thread}) do
     with pid when is_pid(pid) <- Sessions.find(ctx, thread),
          :ok <- safe(fn -> Session.stop_job(pid) end) do
@@ -292,6 +317,7 @@ defmodule TinyAxe.Router do
     background = body["background"] == true
 
     case safe(fn -> Sessions.chat(ctx, body, if(background, do: nil, else: self())) end) do
+      {:queued, thread} -> %{kind: "queued", thread: thread}
       {:started, thread} when background -> %{kind: "started", thread: thread}
       {:started, thread} -> wait(ctx, thread)
       {:error, message} -> error(message)
@@ -299,7 +325,7 @@ defmodule TinyAxe.Router do
     end
   end
 
-  defp dispatch(_ctx, %{"kind" => kind}) when kind in ~w(session turns seen stop approve archive restore rename dogear),
+  defp dispatch(_ctx, %{"kind" => kind}) when kind in ~w(session turns seen stop unqueue resume approve archive restore rename dogear),
     do: error(Sessions.expired())
 
   defp dispatch(_ctx, _body), do: error("Update the Tiny Axe bridge on this computer.")
@@ -321,11 +347,12 @@ defmodule TinyAxe.Router do
 
     for x <- list do
       x
-      |> Map.drop([:folder, :waiting, :created, :archived])
+      |> Map.drop([:folder, :waiting, :created, :archived, :queued, :held])
       |> Map.put(:started, x[:created] || x.updated)
       |> maybe(:ended, x[:archived])
       |> maybe(:folder, names[x[:folder]])
       |> maybe(:waiting, x[:waiting] || nil)
+      |> maybe(:queued, if(x.queued > 0, do: x.queued))
     end
   end
 
@@ -382,6 +409,9 @@ defmodule TinyAxe.Router do
     known = Enum.find(TinyAxe.Store.folders(ctx.store), &(path in [&1.path, TinyAxe.Folders.tilde(&1.path)]))
     if known, do: {:ok, known.path}, else: TinyAxe.Folders.openable(path)
   end
+
+  defp glimpse(%{id: id, text: text}),
+    do: %{id: id, text: if(String.length(text) > @glimpse, do: String.slice(text, 0, @glimpse) <> "…", else: text)}
 
   defp activity(ctx, %{} = s) do
     last = List.last(s.turns) || %{prompt: nil, answer: nil}

@@ -96,6 +96,144 @@ defmodule TinyAxe.ConversationTest do
     end
   end
 
+  # An agent that answers one message each time it is told to, so a test decides what finishes when.
+  defp stepwise do
+    test = self()
+    agent = fn text, cli, _ ->
+      send(test, {:running, text, cli, self()})
+      receive do: (:answer -> {:ok, "Re: " <> text, "cli-" <> text}; :fail -> {:error, "private"})
+    end
+    agent
+  end
+
+  defp running(text) do
+    assert_receive {:running, ^text, cli, pid}, 2000
+    {pid, cli}
+  end
+
+  defp queue(api, thread, text, place \\ "next"),
+    do: request(api, %{kind: "chat", text: text, thread: thread, background: true, queue: place})
+
+  defp waiting(api, thread), do: for(%{"text" => text} <- look(api, thread)["queue"], do: text)
+
+  test "messages sent while the agent works wait, and go one at a time in order" do
+    api = bridge(stepwise())
+    thread = chat(api, "one")
+    {pid, _} = running("one")
+    assert %{"queue" => [], "held" => false} = look(api, thread)
+    assert %{"kind" => "queued", "thread" => ^thread} = queue(api, thread, "two")
+    assert %{"kind" => "queued"} = queue(api, thread, " three ")
+    # A phone that hasn't noticed the agent working waits as well; one from before queues is refused.
+    assert %{"kind" => "queued"} = queue(api, thread, "four", "now")
+    assert %{"kind" => "error"} = request(api, %{kind: "chat", text: "old", thread: thread, background: true})
+    assert waiting(api, thread) == ["two", "three", "four"]
+    assert [%{"queued" => 3, "state" => "working"}] = request(api, %{kind: "sessions"})["sessions"]
+
+    # One is taken back, once.
+    [_, %{"id" => id}, _] = look(api, thread)["queue"]
+    assert %{"kind" => "unqueued", "text" => "three"} = request(api, %{kind: "unqueue", thread: thread, id: id})
+    assert %{"kind" => "error"} = request(api, %{kind: "unqueue", thread: thread, id: id})
+
+    send(pid, :answer)
+    # Each goes on from the conversation as the one before it left it.
+    {pid, "cli-one"} = running("two")
+    assert %{"state" => "working", "pending" => "two"} = look(api, thread)
+    assert waiting(api, thread) == ["four"]
+    refute_received {:running, "four", _, _}
+    send(pid, :answer)
+    {pid, "cli-two"} = running("four")
+    send(pid, :answer)
+    settled(api, thread)
+    assert %{"state" => "done", "queue" => [], "turns" => turns} = look(api, thread)
+    assert Enum.map(turns, & &1["prompt"]) == ["one", "two", "four"]
+  end
+
+  test "after a failure or a stop the rest wait for you" do
+    api = bridge(stepwise())
+    thread = chat(api, "one")
+    {pid, _} = running("one")
+    queue(api, thread, "two")
+    send(pid, :fail)
+    eventually(fn -> look(api, thread)["state"] == "failed" end)
+    # Sent by a phone that hasn't heard of the failure yet.
+    queue(api, thread, "three")
+    assert %{"held" => true, "unsent" => "one"} = look(api, thread)
+    assert waiting(api, thread) == ["two", "three"]
+    refute_receive {:running, _, _, _}, 100
+
+    # Sending the failed one again goes first, and the rest follow.
+    assert %{"kind" => "started"} = queue(api, thread, "one again", "now")
+    {pid, _} = running("one again")
+    send(pid, :answer)
+    running("two")
+    request(api, %{kind: "stop", thread: thread})
+    assert %{"held" => true, "state" => "idle"} = look(api, thread)
+    assert waiting(api, thread) == ["three"]
+    refute_receive {:running, _, _, _}, 100
+
+    assert %{"kind" => "resumed"} = request(api, %{kind: "resume", thread: thread})
+    {pid, _} = running("three")
+    send(pid, :answer)
+    settled(api, thread)
+    assert %{"held" => false, "queue" => []} = look(api, thread)
+  end
+
+  test "waiting messages survive a restart and History, and nothing starts by itself", %{db: db} do
+    long = String.duplicate("🌲", 5000)
+    api = bridge(stepwise(), db)
+    thread = chat(api, "one")
+    running("one")
+    queue(api, thread, "two")
+    queue(api, thread, long)
+    stop_supervised!(api.name)
+
+    api = bridge(stepwise(), db)
+    assert %{"state" => "failed", "unsent" => "one", "held" => true, "queue" => [%{"text" => "two"}, last]} = look(api, thread)
+    # Only the start of a long one is shown; taking it back gives all of it.
+    assert String.length(last["text"]) == 301
+    assert %{"text" => ^long} = request(api, %{kind: "unqueue", thread: thread, id: last["id"]})
+    request(api, %{kind: "archive", thread: thread})
+    request(api, %{kind: "resume", thread: thread})
+    refute_receive {:running, _, _, _}, 100
+    request(api, %{kind: "restore", thread: thread})
+    request(api, %{kind: "resume", thread: thread})
+    running("two")
+  end
+
+  test "with every agent busy, messages in other chats wait for the first one free" do
+    api = bridge(stepwise())
+    idle = seed(api, "idle")
+    [first | _] = for n <- 1..3, do: chat(api, "busy #{n}")
+    [{pid, _}, {second, _}, _] = for n <- 1..3, do: running("busy #{n}")
+    assert %{"kind" => "error"} = request(api, %{kind: "chat", text: "old phone", background: true})
+    assert %{"kind" => "queued"} = queue(api, idle, "waits first", "now")
+    assert %{"kind" => "queued", "thread" => new} = request(api, %{kind: "chat", text: "new chat", background: true, queue: "now"})
+    assert %{"state" => "idle", "held" => false} = look(api, new)
+    refute_receive {:running, _, _, _}, 100
+    send(pid, :answer)
+    running("waits first")
+    refute_receive {:running, _, _, _}, 100
+    assert look(api, first)["state"] == "done"
+    send(second, :answer)
+    running("new chat")
+  end
+
+  test "a queue has a limit, and one that can no longer be sent says why", %{db: db} do
+    folder = Path.join(Path.dirname(db), "project")
+    File.mkdir!(folder)
+    api = bridge(stepwise())
+    project = Store.add_folder(api.ctx.store, folder)
+    %{"thread" => thread} = request(api, %{kind: "chat", text: "one", folder: project.id, background: true})
+    {pid, _} = running("one")
+    for n <- 1..10, do: assert(%{"kind" => "queued"} = queue(api, thread, "m#{n}"))
+    assert %{"kind" => "error", "message" => "10 messages" <> _} = queue(api, thread, "m11")
+    Store.remove_folder(api.ctx.store, folder)
+    send(pid, :answer)
+    eventually(fn -> look(api, thread)["state"] == "failed" end)
+    assert %{"held" => true, "error" => "This folder isn’t allowed" <> _, "turns" => [%{"answer" => "Re: one"}]} = look(api, thread)
+    assert length(waiting(api, thread)) == 10
+  end
+
   test "a follow-up that failed can still be sent after leaving the chat", %{db: db} do
     agent = fn "broken" <> _, _, _ -> {:error, "private"}; text, _, _ -> {:ok, "Re: " <> text, "cli"} end
     api = bridge(agent, db)

@@ -54,8 +54,13 @@ TinyAxe.Bridge  (Supervisor, :rest_for_one)
 - **A finished turn** is saved in one transaction with the CLI's session id and the session's new
   state, and only then shown as done. If that fails, nothing of it is kept, and the session says the
   agent finished but its answer couldn't be saved, so you check its work before sending again.
+- **The queue.** Messages sent while an agent works wait in their session, saved with it. When any
+  agent ends, `Sessions` starts the next waiting message there is room for, longest-waiting session
+  first, so the three-agent limit still holds. A failure, a stop, a restart or a move to History
+  *holds* a queue: what is left was written expecting the message before it to work out, so nothing
+  more runs until you say so. A message goes to the CLI only once the turn before it has ended.
 - **Limits.** Starting, archiving and reopening a session all go through `Sessions`. Past 50 open, the
-  ones idle the longest move to History (never one that is working or was just reopened); past 200
+  ones idle the longest move to History (never one that is working, has a message about to be sent or was just reopened); past 200
   there, the ones moved longest ago are deleted.
 
 ### Storage
@@ -64,7 +69,7 @@ TinyAxe.Bridge  (Supervisor, :rest_for_one)
 
 | Table | Holds |
 | --- | --- |
-| `sessions` | id (the phone's handle), provider, the CLI's own session id, title, updated, state, pending prompt, error, `unsent` (a message the agent failed on or was cut off from, until the next one is sent) |
+| `sessions` | id (the phone's handle), provider, the CLI's own session id, title, updated, state, pending prompt, error, `unsent` (a message the agent failed on or was cut off from, until the next one is sent), `queue` (messages waiting their turn, as JSON) |
 | `turns` | session, n, prompt, answer (the last 200 per session) |
 | `dogears` | saved pieces and headings: kind, text, session, title, provider, created, position |
 
@@ -177,7 +182,7 @@ and Google directly (a Secretary task).
 
 One route, `POST /v1/chat`. The body is `hex(nonce) ‖ hex(secretbox(json))` under the
 computer's key, with `{type: "request", time, body}` inside. The reply is sealed the same way
-and names the request's nonce. Requests: `ping`, `chat`, `sessions`, `session`, `turns`, `seen`, `stop`,
+and names the request's nonce. Requests: `ping`, `chat`, `sessions`, `session`, `turns`, `seen`, `stop`, `unqueue`, `resume`,
 `providers`, `folders`, `approve`, `history`, `archive`, `restore`, `rename`, and those for dog ears (below). `archive` moves a
 session to History (refused while its agent works), `restore` brings it back, still holding
 its agent's own conversation id, and `history` lists those sessions with `started` and `ended`.
@@ -186,7 +191,7 @@ A session in History refuses new messages until it is restored. `rename {thread,
 `title`, `updated` and, in History, `ended`. The phone checks a working session every second; `session`
 carries `partial` while the agent writes and `approval` while it waits for you.
 `ready.features` lists what the bridge supports (`sessions`, `providers`, `background`,
-`folders`, `approvals`, `history`, `rename`, `dogears`, `browse`, `activity`).
+`folders`, `approvals`, `history`, `rename`, `dogears`, `browse`, `activity`, `queue`).
 
 **Reading a chat.** Turns are numbered from 1.
 
@@ -201,6 +206,13 @@ carries `partial` while the agent writes and `approval` while it waits for you.
   unless something newer happened. Reading changes nothing, so a phone that switches networks can
   ask again without losing an error.
 - **`unsent`** is the message the agent failed on. The phone puts it back in an empty message box.
+
+**Queueing.** `chat` with `queue` may wait, and then answers `queued` instead of `started`. `"next"`, from
+a phone that saw the agent working, goes behind everything there, and is held if the agent failed in the
+meantime. `"now"` starts at once, ahead of a held queue, and waits only while three agents are working.
+Without `queue` (older phones) a busy session refuses, as before. `session` carries `queue: [{id, text}]`,
+with the first 300 characters of each, and `held`; summaries carry `queued`, a count. `unqueue {thread, id}`
+takes one back and answers with all of its text; `resume {thread}` lets a held queue go. At most 10 wait per session.
 
 A `session` request without `after` is from an older phone: it gets the whole chat, and asking counts
 as having seen it. A newer phone with an older bridge gets no `last`, and takes the whole chat too.

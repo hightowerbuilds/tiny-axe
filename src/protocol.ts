@@ -22,7 +22,11 @@ export type SessionInfo = {
   folder?: string; waiting?: boolean;
   // started: the first message. ended: when it moved to History (only there). Older bridges leave both out.
   started?: number; ended?: number;
+  // How many messages wait to be sent.
+  queued?: number;
 };
+// A message waiting for its turn. text is only the start of a long one.
+export type Queued = { id: string; text: string };
 // A project folder agents may work in. path is written from the home folder (~/code/app).
 // ask: false is full access: agents act there without asking (older bridges leave it out).
 export type Folder = { id: string; name: string; path: string; ask?: boolean };
@@ -41,7 +45,12 @@ export type Request =
   | { kind: 'ping' }
   // background: return at once and keep working after the phone leaves. Without it the reply waits.
   // folder: a Folder id, only when starting a session. Later messages stay in the session's folder.
-  | { kind: 'chat'; text: string; thread?: string; provider?: ProviderId; background?: boolean; folder?: string }
+  // queue: it may wait. next: behind what the agent is doing and what waits already. now: only while the
+  // computer is running all the agents it can. Older bridges ignore this and refuse instead.
+  | { kind: 'chat'; text: string; thread?: string; provider?: ProviderId; background?: boolean; folder?: string; queue?: 'next' | 'now' }
+  // unqueue takes a waiting message back; resume sends the ones held after a failure, a stop or a restart.
+  | { kind: 'unqueue'; thread: string; id: string }
+  | { kind: 'resume'; thread: string }
   | { kind: 'folders' }
   // browse lists the folders inside path (the home folder without one); open-folder lets agents work in one.
   | { kind: 'browse'; path?: string }
@@ -73,6 +82,9 @@ export type Reply =
   | { kind: 'ready'; host: string; features?: string[]; local?: string; at?: string; relay?: string }
   | { kind: 'answer'; text: string; thread: string }
   | { kind: 'started'; thread: string }
+  | { kind: 'queued'; thread: string }
+  | { kind: 'unqueued'; thread: string; text: string }
+  | { kind: 'resumed'; thread: string }
   | { kind: 'sessions'; host: string; sessions: SessionInfo[]; local?: string; relay?: string }
   // partial: the reply written so far while the agent works, from bridges that stream.
   | { kind: 'session'; thread: string; provider: ProviderId; turns: Turn[]; state: SessionState; pending?: string; partial?: string;
@@ -81,7 +93,9 @@ export type Reply =
       // unsent: a message the agent failed on, to send again. first, last, oldest: the numbers of the
       // first turn here, the newest there is and the oldest kept. live: where partial belongs in the
       // reply being written. Older bridges leave all of these out and send the whole chat.
-      unsent?: string; first?: number; last?: number; oldest?: number; live?: { id: string; from: number; to: number } }
+      unsent?: string; first?: number; last?: number; oldest?: number; live?: { id: string; from: number; to: number };
+      // The messages waiting, from bridges that can queue them, and whether they are held until you say so.
+      queue?: Queued[]; held?: boolean }
   | { kind: 'turns'; thread: string; turns: Turn[]; first: number; last: number; oldest: number }
   | { kind: 'seen'; thread: string }
   // start: the folder to offer first, where the terminal app was last opened.

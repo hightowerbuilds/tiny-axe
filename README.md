@@ -68,7 +68,8 @@ the app only. It does not forward the Claude bridge.
 | Action | How to use it |
 | --- | --- |
 | Message | Tap the box at the bottom. It opens over the conversation so you can see what you type; **done** hides the keyboard. To talk instead, tap the mic on the iPhone keyboard; Apple dictation fills in the text, and you can fix it before sending. |
-| Send | Tap **send**. An empty message can't be sent, and the next one waits until the agent finishes. Replies show as formatted Markdown. |
+| Send | Tap **send**. An empty message can't be sent. Replies show as formatted Markdown. |
+| Queue | Keep sending while the agent works: up to 10 messages wait under **up next** and go one at a time, in order, even with the app closed. **edit** takes one back into the box and **✕** drops it. If the agent fails, you stop it or the computer restarts, the rest are held until you tap **send them**. When three agents are already working, a message in another session waits for the first one free. |
 | Scroll | Swipe through the conversation. |
 | Sessions | Tap **+ new**, choose an agent, then type or dictate. Tap **‹ sessions** to return while the agent works. The list groups sessions by state and checks back while any agent is working. Opening a done session marks it idle. Pull down to refresh. |
 | Stop | Tap **■ stop** in a working session to end that agent's run. Up to three agents work at once. |

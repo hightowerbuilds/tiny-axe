@@ -114,6 +114,7 @@ function Row({ session, current, holding, onPress, onHold, onArchive, onCancel }
           <Text style={{ color: providerColor[session.provider] }}>{agent.toLowerCase()}</Text>
           {session.folder ? <Text style={{ color: c.soft }}> · {session.folder}</Text> : null} · {count}
           {session.waiting ? <Text style={{ color: c.amber }}> · approve ›</Text> : null}
+          {session.queued ? ` · ${session.queued} queued` : ''}
         </Text>
       </View>
       <Text style={s.meta}>{ago(session.updated)}</Text>

@@ -95,6 +95,9 @@ defmodule TinyAxe.Store do
     # A message whose agent failed or was cut off, kept so it can be sent again.
     add_column(db, "sessions", "unsent", "TEXT")
 
+    # Messages waiting for their turn, as JSON, in the order they will be sent.
+    add_column(db, "sessions", "queue", "TEXT")
+
     add_column(db, "turns", "source_lines", "TEXT")
     add_column(db, "dogears", "source_line", "INTEGER")
 
@@ -108,8 +111,8 @@ defmodule TinyAxe.Store do
 
   def handle_call({:load, id}, _from, db) do
     reply =
-      case all(db, "SELECT id, provider, cli, title, updated, state, pending, error, folder, created, archived, unsent FROM sessions WHERE id = ?1", [id]) do
-        [[id, provider, cli, title, updated, state, pending, error, folder, created, archived, unsent]] ->
+      case all(db, "SELECT id, provider, cli, title, updated, state, pending, error, folder, created, archived, unsent, queue FROM sessions WHERE id = ?1", [id]) do
+        [[id, provider, cli, title, updated, state, pending, error, folder, created, archived, unsent, queue]] ->
           turns =
             db
             |> all("SELECT prompt, answer, source_lines FROM turns WHERE session = ?1 ORDER BY n", [id])
@@ -121,7 +124,7 @@ defmodule TinyAxe.Store do
           [[last]] = all(db, "SELECT COALESCE(MAX(n), 0) FROM turns WHERE session = ?1", [id])
 
           %{id: id, provider: provider, cli: cli, title: title, updated: updated, state: state,
-            pending: pending, error: error, unsent: unsent, folder: folder,
+            pending: pending, error: error, unsent: unsent, folder: folder, queue: unpack(queue),
             # `last` counts every turn there ever was; the oldest are trimmed from `turns`.
             turns: turns, last: last,
             # Sessions saved before start times were kept use their last activity.
@@ -262,13 +265,18 @@ defmodule TinyAxe.Store do
 
   defp save(db, s) do
     run(db, """
-    INSERT INTO sessions (id, provider, cli, title, updated, state, pending, error, folder, created, archived, unsent)
-    VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
+    INSERT INTO sessions (id, provider, cli, title, updated, state, pending, error, folder, created, archived, unsent, queue)
+    VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
     ON CONFLICT (id) DO UPDATE SET provider = ?2, cli = ?3, title = ?4, updated = ?5,
-      state = ?6, pending = ?7, error = ?8, folder = ?9, created = ?10, archived = ?11, unsent = ?12
+      state = ?6, pending = ?7, error = ?8, folder = ?9, created = ?10, archived = ?11, unsent = ?12, queue = ?13
     """, [s.id, s.provider, s.cli, s.title, s.updated, s.state, s.pending, s.error, Map.get(s, :folder),
-          Map.get(s, :created) || s.updated, Map.get(s, :archived), Map.get(s, :unsent)])
+          Map.get(s, :created) || s.updated, Map.get(s, :archived), Map.get(s, :unsent), pack(Map.get(s, :queue))])
   end
+
+  defp pack(queue) when queue in [nil, []], do: nil
+  defp pack(queue), do: JSON.encode!(queue)
+  defp unpack(nil), do: []
+  defp unpack(json), do: for(%{"id" => id, "text" => text} <- JSON.decode!(json), do: %{id: id, text: text})
 
   # Every write in `fun` is saved, or none is.
   defp together(db, fun) do

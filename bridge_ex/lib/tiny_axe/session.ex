@@ -6,6 +6,10 @@ defmodule TinyAxe.Session do
 
   Its registry entry carries the summary the session list shows, so listing never has to wait
   on a busy session.
+
+  Messages sent while the agent works wait in `queue`, and `TinyAxe.Sessions` starts the next one
+  when this session and the computer have room. After a failure, a stop or a restart the queue is
+  `held`: what is left was written expecting the message before it to work out, so it waits for you.
   """
   use GenServer, restart: :transient
   alias TinyAxe.Store
@@ -14,6 +18,7 @@ defmodule TinyAxe.Session do
   @interrupted "The bridge stopped while this agent was working. Send your message again."
   @unsaved "The agent finished, but its answer couldn’t be saved on this computer. Check its work before sending this again."
   @max_turns 200
+  @max_queue 10
 
   def failed, do: @failed
 
@@ -29,6 +34,21 @@ defmodule TinyAxe.Session do
   @doc "Someone saw how the session ended at `updated`. Anything newer than that stays unseen."
   def seen(pid, updated), do: GenServer.call(pid, {:seen, updated})
   def start_job(pid, text, waiter, folder \\ nil), do: GenServer.call(pid, {:start, text, waiter, folder})
+  @doc """
+  Adds a message to the queue. `:next` puts it after everything there and leaves a held queue
+  held; `:now` puts it first and lets the queue go. Returns `:ok` or `{:error, message}`.
+  """
+  def enqueue(pid, text, place), do: GenServer.call(pid, {:enqueue, text, place})
+  @doc "Whether the last message failed and is still waiting to be dealt with."
+  def stuck?(x), do: x.state == "failed" or (x.state == "idle" and x.unsent != nil)
+  @doc "Starts the first message in the queue. Returns `:ok` or `:none`."
+  def start_next(pid, folder), do: GenServer.call(pid, {:start_next, folder})
+  @doc "Takes a message out of the queue. Returns `{:ok, text}`, or `:gone` when it was already sent or removed."
+  def unqueue(pid, id), do: GenServer.call(pid, {:unqueue, id})
+  @doc "Lets a held queue go on."
+  def resume(pid), do: GenServer.call(pid, :resume)
+  @doc "Holds the queue because its next message can't be sent, and says why."
+  def hold(pid, message), do: GenServer.call(pid, {:hold, message})
   @doc "Answers the agent's waiting tool call. Returns `:ok` or `{:error, message}`."
   def answer(pid, call, allow), do: GenServer.call(pid, {:answer, call, allow})
   def stop_job(pid), do: GenServer.call(pid, :stop)
@@ -58,8 +78,15 @@ defmodule TinyAxe.Session do
             do: %{session | state: "failed", pending: nil, unsent: session.pending, error: @interrupted},
             else: session
 
+        # Nothing starts by itself after a restart.
+        session = Map.put(session, :held, session.queue != [])
         s = %{ctx: ctx, session: session, job: nil}
-        if session.error == @interrupted, do: persist(s)
+        if session.error == @interrupted do
+          persist(s)
+          # Its agent's place is free again.
+          TinyAxe.Sessions.next(ctx)
+        end
+
         publish(s)
         {:ok, s}
     end
@@ -84,16 +111,38 @@ defmodule TinyAxe.Session do
   def handle_call({:start, _text, _waiter, _folder}, _from, %{job: job} = s) when job != nil,
     do: {:reply, {:error, "This session is still working."}, s}
 
-  def handle_call({:start, text, waiter, folder}, _from, s) do
-    me = self()
-    %{agents: agents, tasks: tasks} = s.ctx
-    agent = Map.fetch!(agents, s.session.provider)
-    cli = s.session.cli
-    opts = %{folder: folder, full: folder != nil and full_access?(s)}
-    task = Task.Supervisor.async_nolink(tasks, fn -> TinyAxe.Agent.run(agent, text, cli, me, opts) end)
-    s = %{s | job: %{task: task, os_pid: nil, text: text, waiter: waiter, partial: nil, writing: nil, folder: folder, approvals: [], steps: []}}
-    {:reply, :ok, change(s, %{state: "working", pending: text, unsent: nil, error: nil, updated: now()})}
+  def handle_call({:start, text, waiter, folder}, _from, s),
+    do: {:reply, :ok, begin(s, text, waiter, folder, %{unsent: nil})}
+
+  def handle_call({:start_next, folder}, _from, %{job: nil, session: %{queue: [next | rest], held: false}} = s),
+    do: {:reply, :ok, begin(s, next.text, nil, folder, %{queue: rest})}
+
+  def handle_call({:start_next, _folder}, _from, s), do: {:reply, :none, s}
+
+  def handle_call({:enqueue, _text, _place}, _from, %{session: %{queue: queue}} = s) when length(queue) >= @max_queue,
+    do: {:reply, {:error, "#{@max_queue} messages are already waiting. Remove one, or send this later."}, s}
+
+  # The phone thought the agent was still working. If it failed in the meantime this waits as well.
+  def handle_call({:enqueue, text, :next}, _from, %{session: x} = s) do
+    held = s.job == nil and (x.held or stuck?(x))
+    {:reply, :ok, change(s, %{queue: x.queue ++ [%{id: name(), text: text}], held: held})}
   end
+
+  def handle_call({:enqueue, text, :now}, _from, %{session: x} = s),
+    do: {:reply, :ok, change(s, %{queue: [%{id: name(), text: text} | x.queue], held: false, state: calm(x.state), unsent: nil, error: nil})}
+
+  def handle_call({:unqueue, id}, _from, %{session: x} = s) do
+    case Enum.split_with(x.queue, &(&1.id == id)) do
+      {[found], rest} -> {:reply, {:ok, found.text}, change(s, %{queue: rest, held: x.held and rest != []})}
+      _ -> {:reply, :gone, s}
+    end
+  end
+
+  def handle_call(:resume, _from, s),
+    do: {:reply, :ok, change(s, %{held: false, state: calm(s.session.state), error: nil})}
+
+  def handle_call({:hold, message}, _from, s),
+    do: {:reply, :ok, change(s, %{held: true, state: "failed", error: message, updated: now()})}
 
   def handle_call({:answer, call, allow}, _from, s) do
     case s.job && Enum.find(s.job.approvals, &(&1.id == call)) do
@@ -125,8 +174,7 @@ defmodule TinyAxe.Session do
     do: {:reply, {:error, "Stop the agent before moving this session to History."}, s}
 
   def handle_call(:archive, _from, s) do
-    state = if s.session.state in ["done", "failed"], do: "idle", else: s.session.state
-    {:reply, :ok, change(s, %{archived: now(), state: state, error: nil})}
+    {:reply, :ok, change(s, %{archived: now(), state: calm(s.session.state), error: nil, held: s.session.queue != []})}
   end
 
   def handle_call(:restore, _from, s), do: {:reply, :ok, change(s, %{archived: nil, updated: now()})}
@@ -136,6 +184,7 @@ defmodule TinyAxe.Session do
   def handle_call(:delete, _from, s) do
     s = end_job(s)
     Store.delete(s.ctx.store, s.session.id)
+    TinyAxe.Sessions.next(s.ctx)
     {:stop, :normal, :ok, s}
   end
 
@@ -205,8 +254,26 @@ defmodule TinyAxe.Session do
   @impl true
   def terminate(_reason, s), do: end_job(s)
 
-  # Records how a job ended, tells a phone that was waiting on it, and returns the GenServer result.
-  defp finish(%{job: job} = s, result) do
+  defp begin(s, text, waiter, folder, fields) do
+    me = self()
+    %{agents: agents, tasks: tasks} = s.ctx
+    agent = Map.fetch!(agents, s.session.provider)
+    cli = s.session.cli
+    opts = %{folder: folder, full: folder != nil and full_access?(s)}
+    task = Task.Supervisor.async_nolink(tasks, fn -> TinyAxe.Agent.run(agent, text, cli, me, opts) end)
+    s = %{s | job: %{task: task, os_pid: nil, text: text, waiter: waiter, partial: nil, writing: nil, folder: folder, approvals: [], steps: []}}
+    change(s, Map.merge(%{state: "working", pending: text, held: false, error: nil, updated: now()}, fields))
+  end
+
+  # Records how a job ended, and lets the next waiting message in this or another session start.
+  defp finish(s, result) do
+    ended = ended(s, result)
+    TinyAxe.Sessions.next(s.ctx)
+    ended
+  end
+
+  # Tells a phone that was waiting on the job, and returns the GenServer result.
+  defp ended(%{job: job} = s, result) do
     s = %{s | job: nil}
     waited = job.waiter != nil
 
@@ -224,14 +291,14 @@ defmodule TinyAxe.Session do
         s =
           case Store.finish(s.ctx.store, done, turn) do
             :ok -> publish(%{s | session: done})
-            {:error, _} -> change(s, %{state: "failed", pending: nil, unsent: job.text, error: @unsaved, updated: now()})
+            {:error, _} -> change(s, %{state: "failed", pending: nil, unsent: job.text, error: @unsaved, held: s.session.queue != [], updated: now()})
           end
 
         notify(job, s, result)
         {:noreply, s}
 
       # An older phone that waited and never got an answer doesn't keep an empty session around.
-      waited and s.session.turns == [] ->
+      waited and s.session.turns == [] and s.session.queue == [] ->
         Store.delete(s.ctx.store, s.session.id)
         Registry.unregister(s.ctx.registry, s.session.id)
         notify(job, s, result)
@@ -240,7 +307,7 @@ defmodule TinyAxe.Session do
       true ->
         failed = result == :failed and not waited
         s = change(s, %{state: if(failed, do: "failed", else: "idle"), pending: nil,
-          unsent: if(failed, do: job.text), error: if(failed, do: @failed), updated: now()})
+          unsent: if(failed, do: job.text), error: if(failed, do: @failed), held: s.session.queue != [], updated: now()})
         notify(job, s, result)
         {:noreply, s}
     end
@@ -274,6 +341,8 @@ defmodule TinyAxe.Session do
   defp looked(%{session: %{state: state}} = s) when state in ["done", "failed"], do: change(s, %{state: "idle", error: nil})
   defp looked(s), do: s
 
+  defp calm(state), do: if(state in ["done", "failed"], do: "idle", else: state)
+
   defp persist(s), do: Store.put(s.ctx.store, s.session)
 
   defp publish(s) do
@@ -283,6 +352,7 @@ defmodule TinyAxe.Session do
       # `order` breaks ties between changes in the same millisecond.
       %{title: x.title, provider: x.provider, updated: x.updated, turns: length(x.turns), state: x.state,
         folder: Map.get(x, :folder), waiting: s.job != nil and s.job.approvals != [],
+        queued: length(x.queue), held: x.held,
         created: Map.get(x, :created) || x.updated, archived: Map.get(x, :archived),
         order: {x.updated, System.unique_integer([:monotonic])}}
     end)

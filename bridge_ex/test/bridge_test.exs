@@ -72,7 +72,7 @@ defmodule TinyAxe.BridgeTest do
       end)
 
     assert request(api, %{kind: "ping"}) ==
-             %{"kind" => "ready", "host" => "Test Mac", "features" => ["sessions", "providers", "background", "folders", "approvals", "history", "rename", "dogears", "browse", "activity"]}
+             %{"kind" => "ready", "host" => "Test Mac", "features" => ["sessions", "providers", "background", "folders", "approvals", "history", "rename", "dogears", "browse", "activity", "queue"]}
 
     prompt = %{kind: "chat", text: "--hi\n🌲 & café"}
     first = request(api, prompt)

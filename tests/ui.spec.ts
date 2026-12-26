@@ -420,6 +420,62 @@ test('a message the agent failed on is back in the box after leaving the chat', 
   await expect(box).toHaveValue('');
 });
 
+test('messages sent while the agent works wait in a queue that can be changed', async ({ page }) => {
+  test.skip(!elixir, 'Only the Elixir bridge has a queue.');
+  await open(page);
+  const box = page.getByLabel('Message Claude');
+  let release = holdAgents();
+  await say(page, 'Dig the bed');
+  await expect(page.getByLabel('Stop agent')).toBeVisible();
+  for (const text of ['Plant the beans', 'Paint the gate', 'Water it all']) {
+    await say(page, text);
+    await expect(page.getByLabel('Edit waiting message: ' + text)).toBeVisible();
+    await expect(box).toHaveValue('');
+  }
+  await expect(page.getByText('up next · 3')).toBeVisible();
+  if (process.env.SHOTS) await page.screenshot({ path: process.env.SHOTS + '/queue.png' });
+  await page.getByLabel('Remove waiting message: Paint the gate').tap();
+  await expect(page.getByText('up next · 2')).toBeVisible();
+  await page.getByLabel('Edit waiting message: Water it all').tap();
+  await expect(box).toHaveValue('Water it all');
+  await box.fill('Water the beans');
+  await page.getByLabel('Send', { exact: true }).tap();
+  await expect(page.getByLabel('Edit waiting message: Water the beans')).toBeVisible();
+  // It carries on without the chat open.
+  await page.getByLabel('Back to sessions').tap();
+  await expect(page.getByText(/2 queued/)).toBeVisible();
+  release();
+  await page.getByRole('button', { name: /^Dig the bed, Claude, / }).tap();
+  for (const text of ['Dig the bed', 'Plant the beans', 'Water the beans']) await expect(page.getByText('Reply to ' + text)).toBeVisible({ timeout: 15000 });
+  await expect(page.getByText('Reply to Paint the gate')).toHaveCount(0);
+  await expect(page.getByLabel('Messages waiting')).toHaveCount(0);
+
+  // Stopping holds the rest until you send them.
+  release = holdAgents();
+  await say(page, 'Mow the lawn');
+  await expect(page.getByLabel('Stop agent')).toBeVisible();
+  await say(page, 'Rake the leaves');
+  await expect(page.getByLabel('Edit waiting message: Rake the leaves')).toBeVisible();
+  await page.getByLabel('Stop agent').tap();
+  await expect(page.getByText(/on hold, not sent yet/)).toBeVisible();
+  if (process.env.SHOTS) await page.screenshot({ path: process.env.SHOTS + '/queue-held.png' });
+  release();
+  await page.getByLabel('Send waiting messages').tap();
+  await expect(page.getByText('Reply to Rake the leaves')).toBeVisible();
+
+  // A failure gives the message back without touching what is being written.
+  release = holdAgents();
+  await say(page, 'break the fence');
+  await expect(page.getByLabel('Stop agent')).toBeVisible();
+  await box.fill('Half a thought');
+  release();
+  await expect(box).toHaveValue('Half a thought');
+  await page.getByLabel('Hide keyboard').tap();
+  await expect(page.getByText('claude couldn’t answer this one')).toBeVisible();
+  await page.getByLabel('Edit waiting message: break the fence').tap();
+  await expect(box).toHaveValue('Half a thought\n\nbreak the fence');
+});
+
 test('a long chat opens at its end, and earlier messages load when asked for or for a dog ear', async ({ page }) => {
   test.skip(!elixir, 'Only the Elixir bridge sends a chat in pages.');
   await open(page);
