@@ -12,6 +12,9 @@ Axe bridge, and keeps working after you leave it. Type a message, or dictate
 it with the iPhone keyboard's mic, then send it. Settings lists the computers this phone is signed in to and
 which agents are signed in on each.
 
+On an iPad the lists and the open chat sit side by side, in either direction. The same build
+runs on both; register each device once with `npx eas-cli@latest device:create`.
+
 **Dog ears.** Tap the small axe beside any part of a reply to save it, and tap it again to take
 it back. The **dog ears** tab lists what you saved on that computer: put
 the pieces in order, copy one or all of them as an outline, or open the chat at

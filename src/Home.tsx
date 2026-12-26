@@ -17,6 +17,8 @@ type Props = {
   haptics: boolean;
   sessions: SessionInfo[];
   loading: boolean;
+  // The session open beside the list, on an iPad.
+  current?: string;
   error: string;
   providers: ProviderStatus[] | null;
   providersError: string;
@@ -75,7 +77,7 @@ export default function Home(props: Props) {
           </View>
         : groups.map(({ state, items }) => <View key={state} style={s.group}>
             <Rule label={stateLook[state].label + ' · ' + items.length} />
-            {items.map(session => <Row key={session.id} session={session} holding={holding === session.id}
+            {items.map(session => <Row key={session.id} session={session} current={session.id === props.current} holding={holding === session.id}
               onPress={() => { setHolding(null); props.onOpen(session); }}
               onHold={props.onArchive && session.state !== 'working' ? () => setHolding(session.id) : undefined}
               onArchive={() => { setHolding(null); props.onArchive?.(session); }} onCancel={() => setHolding(null)} />)}
@@ -87,8 +89,8 @@ export default function Home(props: Props) {
   );
 }
 
-function Row({ session, holding, onPress, onHold, onArchive, onCancel }: {
-  session: SessionInfo; holding: boolean; onPress: () => void; onHold?: () => void; onArchive: () => void; onCancel: () => void;
+function Row({ session, current, holding, onPress, onHold, onArchive, onCancel }: {
+  session: SessionInfo; current: boolean; holding: boolean; onPress: () => void; onHold?: () => void; onArchive: () => void; onCancel: () => void;
 }) {
   const agent = providerName(session.provider);
   const count = session.turns + (session.turns === 1 ? ' msg' : ' msgs');
@@ -104,7 +106,7 @@ function Row({ session, holding, onPress, onHold, onArchive, onCancel }: {
     <Pressable accessibilityRole="button" onPress={onPress} onLongPress={onHold} delayLongPress={450}
       accessibilityHint={onHold ? 'Press and hold to move it to history' : undefined}
       accessibilityLabel={`${session.title}, ${agent}${session.folder ? ', in ' + session.folder : ''}, ${label}, ${count}`}
-      style={({ pressed }) => [s.row, pressed && { backgroundColor: c.raised }]}>
+      style={({ pressed }) => [s.row, (pressed || current) && { backgroundColor: c.raised }]}>
       <StateGlyph state={session.waiting ? 'failed' : session.state} />
       <View style={s.flex}>
         <Text numberOfLines={1} style={[s.rowTitle, session.state === 'idle' && { color: c.soft }]}>{session.title}</Text>

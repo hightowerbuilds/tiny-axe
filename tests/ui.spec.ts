@@ -472,6 +472,36 @@ test('when the folders can’t be loaded it says so, and never starts a chat wit
   await expect(page.getByLabel('Message Claude')).toBeVisible();
 });
 
+test('on an iPad the lists and the chat sit side by side, and turning it keeps the draft', async ({ page }) => {
+  test.skip(!elixir, 'Tested with the Elixir bridge.');
+  await page.setViewportSize({ width: 1180, height: 820 });
+  await open(page);
+  await say(page, 'First chat');
+  await expect(page.getByText('Reply to First chat')).toBeVisible();
+  // The list beside it keeps up by itself.
+  const row = page.getByRole('button', { name: /^First chat, Claude, idle/ });
+  await expect(row).toBeVisible({ timeout: 10000 });
+  const box = page.getByLabel('Message Claude');
+  await box.fill('Half a thought');
+  await expect(page.getByText('Reply to First chat')).toBeVisible();
+  expect((await row.boundingBox())!.x).toBeLessThan(340);
+  expect((await box.boundingBox())!.x).toBeGreaterThan(340);
+  expect((await box.boundingBox())!.width).toBeGreaterThan(500);
+  // Another tab doesn't close the chat.
+  await page.getByRole('tab', { name: 'History' }).tap();
+  await expect(page.getByText('Reply to First chat')).toBeVisible();
+  await page.getByRole('tab', { name: 'Sessions' }).tap();
+  for (const [width, height] of [[820, 1180], [400, 1180], [1180, 820]] as const) {
+    await page.setViewportSize({ width, height });
+    await expect(box).toHaveValue('Half a thought');
+  }
+  if (process.env.SHOTS) await page.screenshot({ path: process.env.SHOTS + '/ipad-chat.png' });
+  await page.getByLabel('Back to sessions').tap();
+  await expect(page.getByText('Choose a session, or start a new one.')).toBeVisible();
+  await row.tap();
+  await expect(page.getByText('Reply to First chat')).toBeVisible();
+});
+
 test('code and text to copy have copy buttons, and web addresses are links', async ({ page }) => {
   await open(page);
   await say(page, 'this\n\n```sh\nnpm test\n```\n\n```copy\nDear Sam, the roof is done.\n```\n\nSee https://example.com/roof.');

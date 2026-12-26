@@ -19,6 +19,8 @@ type Props = {
   ask: Ask;
   session: OpenSession;
   haptics: boolean;
+  // On an iPad there is room to see the chat while writing.
+  roomy: boolean;
   onBack: () => void;
   // After the session moved to History.
   onClosed: () => void;
@@ -29,7 +31,7 @@ type Props = {
 // While an agent works the phone checks every second, so its reply appears as it's written.
 const POLL_MS = 1000;
 
-export default function Session({ ask, session, haptics, onBack, onClosed, onDogEars }: Props) {
+export default function Session({ ask, session, haptics, roomy, onBack, onClosed, onDogEars }: Props) {
   const insets = useSafeAreaInsets();
   const [draft, setDraft] = useState('');
   // What the phone has of the chat; the refs hold the same, for asking only for what is missing.
@@ -69,7 +71,8 @@ export default function Session({ ask, session, haptics, onBack, onClosed, onDog
   const [sending, setSending] = useState(false);
   const [error, setError] = useState('');
   // While typing, the message box takes over the screen above the keyboard.
-  const [writing, setWriting] = useState(false);
+  const [typing, setWriting] = useState(false);
+  const writing = typing && !roomy;
   const thread = useRef(session.id);
   const current = useRef(state);
   const alive = useRef(true);
@@ -349,7 +352,7 @@ export default function Session({ ask, session, haptics, onBack, onClosed, onDog
           <Pressable accessibilityRole="button" accessibilityLabel={'Back to ' + back} hitSlop={10}
             onPress={() => { feedback('tick'); Keyboard.dismiss(); onBack(); }}
             style={({ pressed }) => [s.back, pressed && { opacity: 0.6 }]}>
-            <Text style={s.backText}>‹ {back}</Text>
+            <Text style={s.backText}>{roomy ? '✕ close' : '‹ ' + back}</Text>
           </Pressable>
           <Text numberOfLines={1} style={[s.agent, { color: providerColor[session.provider] }]}>
             ● {agent.toLowerCase()}{folder.current ? <Text style={{ color: c.soft }}> · {folder.current}</Text> : null}
@@ -380,7 +383,7 @@ export default function Session({ ask, session, haptics, onBack, onClosed, onDog
       <Rule />
       {!writing && <View style={s.main}>
         {state === null ? <View style={s.hero}><ActivityIndicator color={c.accent} /></View>
-        : <ScrollView ref={list} contentContainerStyle={s.messages}
+        : <ScrollView ref={list} contentContainerStyle={[s.messages, roomy && s.column]}
             onScroll={e => { scroll.current.y = e.nativeEvent.contentOffset.y; }} scrollEventThrottle={32}
             onContentSizeChange={(_w, height) => {
               const { y, height: before, hold } = scroll.current;
@@ -445,9 +448,9 @@ export default function Session({ ask, session, haptics, onBack, onClosed, onDog
           ref={input} onFocus={() => slide(true)}
           // Wait a beat, so a tap on Send lands before the box moves back down.
           onBlur={() => setTimeout(() => { if (alive.current && !input.current?.isFocused()) slide(false); }, 120)}
-          multiline editable={!sending} scrollEnabled={writing} placeholder={'message ' + agent.toLowerCase()}
+          multiline editable={!sending} scrollEnabled={writing || roomy} placeholder={'message ' + agent.toLowerCase()}
           placeholderTextColor={c.faint} selectionColor={c.accent} keyboardAppearance="dark"
-          accessibilityLabel={'Message ' + agent} style={[s.input, writing && s.inputOpen]} />
+          accessibilityLabel={'Message ' + agent} style={[s.input, roomy && { maxHeight: 220 }, writing && s.inputOpen]} />
         <View style={[s.actions, writing && s.actionsOpen]}>
           {writing && <KeyButton label="done" accessibilityLabel="Hide keyboard"
             onTouch={() => feedback('press')} onPress={() => Keyboard.dismiss()} />}
@@ -502,6 +505,8 @@ const s = StyleSheet.create({  flex: { flex: 1 },
   hero: { flex: 1, justifyContent: 'center', alignItems: 'center' },
   sub: { color: c.muted, fontFamily: f.regular, fontSize: 13, lineHeight: 20 },
   messages: { paddingHorizontal: 16, paddingTop: 16, paddingBottom: 24 },
+  // Lines stay a comfortable length on a wide screen.
+  column: { width: '100%', maxWidth: 860, alignSelf: 'center' },
   turns: { gap: 22 },
   earlier: { flexDirection: 'row', justifyContent: 'center' },
   copyReply: { flexDirection: 'row', paddingLeft: 17 },

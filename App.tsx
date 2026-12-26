@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { useFonts } from 'expo-font';
@@ -23,6 +23,8 @@ type Tab = 'sessions' | 'history' | 'dogears' | 'settings';
 // While an agent works, the list checks back this often to catch it finishing.
 const RETRY_MS = 8000;
 const LIST_POLL_MS = 3500;
+// From this width on, as on an iPad, the lists and the chat sit side by side.
+const WIDE = 700;
 
 export default function App() {
   const [loaded, error] = useFonts({
@@ -125,14 +127,17 @@ function Shell() {
       if (!quiet) setLoading(false);
     }
   }
-  const home = ready && !!pair && tab === 'sessions' && !open;
+  const wide = useWindowDimensions().width >= WIDE;
+  const home = ready && !!pair && tab === 'sessions' && (wide || !open);
   useEffect(() => { if (home) void refreshSessions(); }, [home, pair]);
   const anyWorking = sessions.some(x => x.state === 'working');
+  // Beside an open chat the list keeps up with it, too.
+  const following = anyWorking || (wide && !!open);
   useEffect(() => {
-    if (!home || !anyWorking) return;
+    if (!home || !following) return;
     const timer = setInterval(() => void refreshSessions(true), LIST_POLL_MS);
     return () => clearInterval(timer);
-  }, [home, anyWorking]);
+  }, [home, following]);
   // Offline, it keeps trying: the computer may be waking up or changing address.
   useEffect(() => {
     if (!home || online !== false) return;
@@ -227,46 +232,57 @@ function Shell() {
   const status = !pair ? { color: c.faint, text: 'signed out' }
     : online === false ? { color: c.red, text: 'offline' }
     : online ? { color: c.green, text: away ? 'online · away' : 'online' } : { color: c.amber, text: 'connecting' };
+  // The lists: the whole screen on a phone, the left side on an iPad.
+  const lists = <View style={wide ? s.side : s.flex}>
+    <View style={s.flex}>
+      {tab === 'sessions'
+        ? <Home ask={ask} pair={pair} host={host} haptics={haptics} sessions={sessions} loading={loading} error={error} current={open?.id}
+            providers={providers} providersError={providersError} folders={folders} start={start} onAdd={addOne}
+            foldersError={foldersError} onLoadFolders={loadFolders}
+            onRefresh={() => void refreshSessions()} onLoadProviders={() => void loadProviders(true)}
+            onOpen={info => { if (haptics) vibrate('tick'); setOpen({ key: info.id, id: info.id, provider: info.provider, title: info.title, folder: info.folder }); }}
+            onNew={(provider, folder) => setOpen({ key: 'new-' + Date.now(), provider, folderId: folder?.id, folder: folder?.name })}
+            onSettings={() => select('settings')} onArchive={info => void archive(info)} />
+        : tab === 'history' && pair
+        ? <History ask={ask} host={host}
+            onOpen={info => { if (haptics) vibrate('tick'); setOpen({ key: info.id, id: info.id, provider: info.provider, title: info.title, folder: info.folder, archived: true, from: 'history' }); }} />
+        : tab === 'dogears' && pair
+        ? <DogEars key={earsOf?.thread ?? 'all'} only={earsOf} onAll={() => { if (haptics) vibrate('tick'); setEarsOf(undefined); }} ask={ask} host={host} feedback={kind => { if (haptics) vibrate(kind); }}
+            onOpen={d => { if (haptics) vibrate('tick'); setOpen({ key: d.id, id: d.thread, provider: d.provider ?? 'claude', title: d.title, archived: d.archived, from: 'dog ears', find: d.text }); }} />
+        : <Settings pair={pair} host={host} computers={computers} onAdd={addOne} onUse={pickOne} onRemove={removeOne} haptics={haptics} setHaptics={setHaptics}
+            providers={providers} providersError={providersError} onLoadProviders={fresh => void loadProviders(fresh)} />}
+    </View>
+    <View style={s.tabs} accessibilityRole="tablist">
+      {([['sessions', 'Sessions', anyWorking ? 'sessions ⠿' : 'sessions'], ['history', 'History', 'history'],
+        ['dogears', 'Dog ears', 'dog ears'], ['settings', 'Settings', 'settings']] as const)
+        .map(([id, label, text]) => <Pressable key={id} accessibilityRole="tab" accessibilityLabel={label}
+          accessibilityState={{ selected: tab === id }} onPress={() => select(id)} style={[s.tab, tab === id && s.selected]}>
+          <Text numberOfLines={1} style={[s.tabText, tab === id && { color: c.text }]}>{tab === id && !wide ? '[ ' + text + ' ]' : text}</Text>
+        </Pressable>)}
+    </View>
+  </View>;
   return (
-    <SafeAreaView style={s.page} edges={['top', 'bottom', 'left', 'right']}>
-      <Pressable style={s.status} accessibilityRole="button" disabled={!!open}
+    <SafeAreaView style={[s.page, wide && { maxWidth: '100%' }]} edges={['top', 'bottom', 'left', 'right']}>
+      <Pressable style={s.status} accessibilityRole="button" disabled={!!open && !wide}
         accessibilityLabel={'Tiny Axe on ' + (pair ? host || 'your computer' : 'no computer') + ', ' + status.text + '. Switch computers'}
         onPress={() => select('settings')}>
         <Text style={s.brand}>Tiny Axe</Text>
         <Text numberOfLines={1} style={s.host}>▸ {pair ? (activeName || pair.address) : 'no computer'}{computers.list.length > 1 ? ' ⇄' : ''}</Text>
         <Text style={[s.online, { color: status.color }]}>● {status.text}</Text>
       </Pressable>
-      {open && pair ? <Session key={open.key} ask={ask} session={open} haptics={haptics} onBack={() => setOpen(null)}
-          onDogEars={(thread, title) => { setEarsOf({ thread, title }); setOpen(null); setTab('dogears'); }}
-          onClosed={() => { setOpen(null); void refreshSessions(true); }} />
-      : <>
-        <View style={s.flex}>
-          {tab === 'sessions'
-            ? <Home ask={ask} pair={pair} host={host} haptics={haptics} sessions={sessions} loading={loading} error={error}
-                providers={providers} providersError={providersError} folders={folders} start={start} onAdd={addOne}
-                foldersError={foldersError} onLoadFolders={loadFolders}
-                onRefresh={() => void refreshSessions()} onLoadProviders={() => void loadProviders(true)}
-                onOpen={info => { if (haptics) vibrate('tick'); setOpen({ key: info.id, id: info.id, provider: info.provider, title: info.title, folder: info.folder }); }}
-                onNew={(provider, folder) => setOpen({ key: 'new-' + Date.now(), provider, folderId: folder?.id, folder: folder?.name })}
-                onSettings={() => select('settings')} onArchive={info => void archive(info)} />
-            : tab === 'history' && pair
-            ? <History ask={ask} host={host}
-                onOpen={info => { if (haptics) vibrate('tick'); setOpen({ key: info.id, id: info.id, provider: info.provider, title: info.title, folder: info.folder, archived: true, from: 'history' }); }} />
-            : tab === 'dogears' && pair
-            ? <DogEars key={earsOf?.thread ?? 'all'} only={earsOf} onAll={() => { if (haptics) vibrate('tick'); setEarsOf(undefined); }} ask={ask} host={host} feedback={kind => { if (haptics) vibrate(kind); }}
-                onOpen={d => { if (haptics) vibrate('tick'); setOpen({ key: d.id, id: d.thread, provider: d.provider ?? 'claude', title: d.title, archived: d.archived, from: 'dog ears', find: d.text }); }} />
-            : <Settings pair={pair} host={host} computers={computers} onAdd={addOne} onUse={pickOne} onRemove={removeOne} haptics={haptics} setHaptics={setHaptics}
-                providers={providers} providersError={providersError} onLoadProviders={fresh => void loadProviders(fresh)} />}
+      {/* Both places stay put as the window changes size, so an open chat and its draft survive that. */}
+      <View style={s.panes}>
+        {wide || !open || !pair ? lists : null}
+        {open && pair ? <View style={s.flex}>
+          <Session key={open.key} ask={ask} session={open} haptics={haptics} roomy={wide} onBack={() => { setOpen(null); if (wide) void refreshSessions(true); }}
+            onDogEars={(thread, title) => { setEarsOf({ thread, title }); if (!wide) setOpen(null); setTab('dogears'); }}
+            onClosed={() => { setOpen(null); void refreshSessions(true); }} />
         </View>
-        <View style={s.tabs} accessibilityRole="tablist">
-          {([['sessions', 'Sessions', anyWorking ? 'sessions ⠿' : 'sessions'], ['history', 'History', 'history'],
-            ['dogears', 'Dog ears', 'dog ears'], ['settings', 'Settings', 'settings']] as const)
-            .map(([id, label, text]) => <Pressable key={id} accessibilityRole="tab" accessibilityLabel={label}
-              accessibilityState={{ selected: tab === id }} onPress={() => select(id)} style={[s.tab, tab === id && s.selected]}>
-              <Text style={[s.tabText, tab === id && { color: c.text }]}>{tab === id ? '[ ' + text + ' ]' : text}</Text>
-            </Pressable>)}
-        </View>
-      </>}
+        : wide ? <View style={s.nothing}>
+          <AsciiAxe />
+          <Text style={s.hint}>{pair ? 'Choose a session, or start a new one.' : 'Sign in to a computer to start.'}</Text>
+        </View> : null}
+      </View>
     </SafeAreaView>
   );
 }
@@ -275,6 +291,10 @@ const s = StyleSheet.create({
   background: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: c.frame },
   page: { flex: 1, width: '100%', maxWidth: 540, backgroundColor: c.bg },
   flex: { flex: 1 },
+  panes: { flex: 1, flexDirection: 'row' },
+  side: { width: 340, borderRightWidth: 1, borderRightColor: c.line },
+  nothing: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 18 },
+  hint: { fontFamily: f.regular, fontSize: 13, color: c.muted },
   status: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 8,
     backgroundColor: c.panel, borderBottomWidth: 1, borderBottomColor: c.line },
   brand: { fontFamily: f.strong, fontSize: 13, color: c.accent },

@@ -20,7 +20,7 @@
     "backgroundColor": "#242424",
     "ios": {
       "bundleIdentifier": "com.hightowerbuilds.tinyaxe",
-      "supportsTablet": false,
+      "supportsTablet": true,
       "infoPlist": {
         "NSLocalNetworkUsageDescription": "Connect to the computers you sign in to.",
         "NSAppTransportSecurity": {
